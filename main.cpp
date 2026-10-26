@@ -36,7 +36,7 @@ double triangle_area(int ax, int ay, int bx, int by, int cx, int cy)
     return 0.5*((cx-ax)*(by-ay)-(bx-ax)*(cy-ay));
 }
 
-void triangle(int ax, int ay, int bx, int by,int cx,int cy, TGAImage &framebuffer, TGAColor co)
+void triangle(int ax, int ay, TGAColor az, int bx, int by, TGAColor bz, int cx,int cy, TGAColor cz, TGAImage &framebuffer)
 {
     int leftX, leftY, rightX, rightY;
     leftX =std::min(std::min(ax,bx),cx);
@@ -45,6 +45,8 @@ void triangle(int ax, int ay, int bx, int by,int cx,int cy, TGAImage &framebuffe
     rightY =std::max(std::max(ay,by),cy);
 
     double total_area = triangle_area(ax, ay, bx, by, cx, cy);
+
+//#pragma omp parallel for
     for (int y=leftY; y<=rightY; y++)
     {
         for (int x=leftX; x<=rightX; x++)
@@ -53,7 +55,11 @@ void triangle(int ax, int ay, int bx, int by,int cx,int cy, TGAImage &framebuffe
             double b = triangle_area(cx, cy, ax, ay, x, y) / total_area;
             double c = triangle_area(ax, ay, bx, by, x, y) / total_area;
             if (a<0||b<0||c<0) continue;
-            framebuffer.set(x,y,co);
+            TGAColor z = {static_cast<unsigned char>(a*az[0]+b*bz[0]+c*cz[0]),
+                static_cast<unsigned char>(a*az[1]+b*bz[1]+c*cz[1]),
+            static_cast<unsigned char>(a*az[2]+b*bz[2]+c*cz[2]),
+            static_cast<unsigned char>(a*az[3]+b*bz[3]+c*cz[3])};
+            framebuffer.set(x,y,z);
         }
     }
 }
@@ -63,20 +69,15 @@ int main(int argc, char** argv) {
     constexpr int height = 64;
     TGAImage framebuffer(width, height, TGAImage::RGB);
 
-    int ax =  7, ay =  3;
-    int bx = 12, by = 37;
-    int cx = 62, cy = 53;
+    int ax = 17, ay =  4;
+    int bx = 55, by = 39;
+    int cx = 23, cy = 59;
+    TGAColor az={  0,   0, 255, 255},
+    bz={  0, 255,   0, 255},
+    cz={255, 128,  64, 255};
+    triangle(ax, ay, az, bx, by, bz, cx, cy, cz, framebuffer);
 
-    line(ax, ay, bx, by, framebuffer, white);
-    line(bx, by, cx, cy,  framebuffer, white);
-    line(cx, cy, ax, ay,  framebuffer, white);
-
-    framebuffer.set(ax, ay, white);
-    framebuffer.set(bx, by, white);
-    framebuffer.set(cx, cy, white);
-
-    triangle(ax, ay, bx, by, cx, cy,  framebuffer, white);
-    return framebuffer.write_tga_file("framebuffer.tga");
+    framebuffer.write_tga_file("framebuffer.tga");
     return 0;
 }
 
