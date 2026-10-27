@@ -6,7 +6,8 @@
 #include <iostream>
 
 struct Vertex {
-    int x, y, z;
+    int x, y;
+    double z;
     TGAColor color;
 };
 
@@ -55,7 +56,6 @@ void triangle(Triangle& tri,TGAImage &framebuffer,std::vector<std::vector<double
 
     double total_area = triangle_area(tri[0].x, tri[0].y, tri[1].x, tri[1].y, tri[2].x, tri[2].y);
 
-//#pragma omp parallel for
     for (int y=leftY; y<rightY; y++)
     {
         for (int x=leftX; x<rightX; x++)
@@ -77,19 +77,34 @@ void triangle(Triangle& tri,TGAImage &framebuffer,std::vector<std::vector<double
 }
 
 int main(int argc, char** argv) {
-    constexpr int width  = 128;
-    constexpr int height = 128;
+    constexpr int width  = 1024;
+    constexpr int height = 1024;
     TGAImage framebuffer(width, height, TGAImage::RGB);
     std::vector<std::vector<double>> z_buffer(
     width, std::vector<double>(height, -1000)
 );
 
     Model model= load_obj("obj/african_head/african_head.obj");
+    to_screen(model,width,height);
 
-    std::cout << "顶点数: " << model.positions.size() << '\n';
-    std::cout << "三角面数: " << model.faces.size() << '\n';
+    for (const auto& face : model.faces) {
+        const Vec3& a = model.positions[face[0]];
+        const Vec3& b = model.positions[face[1]];
+        const Vec3& c = model.positions[face[2]];
+
+        Triangle tri1{{ // 红：最远
+            {static_cast<int>(std::round(a.x)), static_cast<int>(std::round(a.y)), a.z, white},
+            {static_cast<int>(std::round(b.x)), static_cast<int>(std::round(b.y)), b.z, white},
+            {static_cast<int>(std::round(c.x)), static_cast<int>(std::round(c.y)), c.z, white}
+        }};
+        //triangle(tri1,framebuffer,z_buffer);
+        line(a.x,a.y,b.x,b.y,framebuffer,white);
+        line(b.x,b.y,c.x,c.y,framebuffer,white);
+        line(c.x,c.y,a.x,a.y,framebuffer,white);
+
+
+    }
 
     return framebuffer.write_tga_file("framebuffer.tga");
     return 0;
 }
-

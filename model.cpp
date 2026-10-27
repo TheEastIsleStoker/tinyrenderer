@@ -1,4 +1,6 @@
 ﻿#include "model.h"
+
+#include <algorithm>
 #include <array>
 #include <vector>
 #include <fstream>
@@ -41,19 +43,17 @@ Model load_obj(const std::string& filename)
                     throw std::runtime_error("面的顶点不足三个");
                 }
 
-                // 例如 "24/1/24"：取第一个斜杠之前的 "24"
                 std::string position_index =
                     item.substr(0, item.find('/'));
 
                 int index = std::stoi(position_index);
 
-                // 这一版只接受正索引，并检查是否越界
                 if (index <= 0 ||
                     index > static_cast<int>(model.positions.size())) {
                     throw std::runtime_error("不支持的索引或索引越界");
                     }
 
-                face[i] = index - 1; // OBJ 编号转换为数组下标
+                face[i] = index - 1;
             }
 
             std::string extra;
@@ -66,6 +66,29 @@ Model load_obj(const std::string& filename)
     }
 
     return model;
+}
+
+void to_screen(Model& model,int width, int height)
+{
+    double maxX=0;
+    double maxY=0;
+    double minX=0;
+    double minY=0;
+    for (int i = 0; i < model.positions.size(); ++i)
+    {
+        maxX=std::max(model.positions[i].x,maxX);
+        maxY=std::max(model.positions[i].y,maxY);
+        minX=std::min(model.positions[i].x,minX);
+        minY=std::min(model.positions[i].y,minY);
+    }
+    int x=maxX-minX;
+    int y=maxY-minY;
+    for (int i = 0; i < model.positions.size(); ++i)
+    {
+        model.positions[i].x=(model.positions[i].x - minX) / (maxX - minX) * (width - 1);
+        model.positions[i].y=(model.positions[i].y-minY) / (maxY - minY) * (height - 1);
+    }
+
 }
 
 

@@ -13,3 +13,4 @@ struct Model {
 };
 
 Model load_obj(const std::string& filename);
+void to_screen(Model& model,int width, int height);
