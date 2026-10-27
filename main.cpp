@@ -2,6 +2,8 @@
 #include <filesystem>
 #include <array>
 #include "tgaimage.h"
+#include "model.h"
+#include <iostream>
 
 struct Vertex {
     int x, y, z;
@@ -82,20 +84,11 @@ int main(int argc, char** argv) {
     width, std::vector<double>(height, -1000)
 );
 
-    Triangle tri1{{
-        {17,  4, -1, {  0,   0, 255, 255}},
-        {90, 39, -5, {  0, 255,   0, 255}},
-        {23, 90, -7, {255, 128,  64, 255}}
-    }};
+    Model model= load_obj("obj/african_head/african_head.obj");
 
-    Triangle tri2{{
-        { 5,  8, -4, {255, 0, 0, 255}},
-        {65, 22, -4, {255, 0, 0, 255}},
-        {36, 76, -4, {255, 0, 0, 255}}
-    }};
+    std::cout << "顶点数: " << model.positions.size() << '\n';
+    std::cout << "三角面数: " << model.faces.size() << '\n';
 
-    triangle(tri1, framebuffer, z_buffer);
-    triangle(tri2, framebuffer, z_buffer);
     return framebuffer.write_tga_file("framebuffer.tga");
     return 0;
 }
