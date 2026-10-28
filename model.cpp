@@ -86,7 +86,7 @@ void to_screen(Model& model,int width, int height)
     for (int i = 0; i < model.positions.size(); ++i)
     {
         model.positions[i].x=(model.positions[i].x - minX) / (maxX - minX) * (width - 1);
-        model.positions[i].y=(model.positions[i].y-minY) / (maxY - minY) * (height - 1);
+        model.positions[i].y=(model.positions[i].y-minX) / (maxX - minX) * (height - 1);
     }
 
 }
