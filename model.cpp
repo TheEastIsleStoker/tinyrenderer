@@ -1,6 +1,7 @@
 ﻿#include "model.h"
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <vector>
 #include <fstream>
@@ -34,9 +35,9 @@ Model load_obj(const std::string& filename)
             model.positions.push_back(position);
         }
         else if (type == "f") {
-            std::array<int, 3> face;
+            Face face;
 
-            for (int i = 0; i < 3; ++i) {
+            for (std::size_t i = 0; i < face.size(); ++i) {
                 std::string item;
 
                 if (!(row >> item)) {
@@ -49,11 +50,11 @@ Model load_obj(const std::string& filename)
                 int index = std::stoi(position_index);
 
                 if (index <= 0 ||
-                    index > static_cast<int>(model.positions.size())) {
+                    static_cast<std::size_t>(index) > model.positions.size()) {
                     throw std::runtime_error("不支持的索引或索引越界");
                     }
 
-                face[i] = index - 1;
+                face[i] = static_cast<std::size_t>(index - 1);
             }
 
             std::string extra;
@@ -68,28 +69,42 @@ Model load_obj(const std::string& filename)
     return model;
 }
 
-Model to_screen(Model& model,int width, int height)
+ScreenModel to_screen(const Model& model, int width, int height)
 {
-    Model newmodel1=model;
-    double maxX=0;
-    double maxY=0;
-    double minX=0;
-    double minY=0;
-    for (int i = 0; i < model.positions.size(); ++i)
-    {
-        maxX=std::max(model.positions[i].x,maxX);
-        maxY=std::max(model.positions[i].y,maxY);
-        minX=std::min(model.positions[i].x,minX);
-        minY=std::min(model.positions[i].y,minY);
+    if (width <= 0 || height <= 0)
+        throw std::invalid_argument("屏幕宽高必须为正数");
+
+    ScreenModel screen;
+    screen.faces = model.faces;
+    if (model.positions.empty()) return screen;
+
+    double minX = model.positions.front().x;
+    double maxX = minX;
+    double minY = model.positions.front().y;
+    double maxY = minY;
+    for (const Vec3& position : model.positions) {
+        if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
+            throw std::invalid_argument("顶点坐标必须是有限数值");
+        minX = std::min(minX, position.x);
+        maxX = std::max(maxX, position.x);
+        minY = std::min(minY, position.y);
+        maxY = std::max(maxY, position.y);
     }
-    int x=maxX-minX;
-    int y=maxY-minY;
-    for (int i = 0; i < model.positions.size(); ++i)
-    {
-        newmodel1.positions[i].x=(model.positions[i].x - minX) / (maxX - minX) * (width - 1);
-        newmodel1.positions[i].y=(model.positions[i].y-minX) / (maxX - minX) * (height - 1);
+
+    // 映射在 double 中计算，仅在输出 ScreenPoint 时取整一次。
+    const double spanX = maxX - minX;
+    const double spanY = maxY - minY;
+    screen.positions.reserve(model.positions.size());
+    for (const Vec3& position : model.positions) {
+        const double x = spanX == 0.0 ? (width - 1) / 2.0
+            : (position.x - minX) / spanX * (width - 1);
+        const double y = spanY == 0.0 ? (height - 1) / 2.0
+            : (position.y - minY) / spanY * (height - 1);
+        screen.positions.push_back({
+            static_cast<int>(std::round(x)),
+            static_cast<int>(std::round(y)),
+            position.z
+        });
     }
-    return newmodel1;
+    return screen;
 }
-
-

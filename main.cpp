@@ -1,13 +1,12 @@
 #include <cmath>
-#include <filesystem>
+#include <algorithm>
+#include <limits>
 #include <array>
 #include "tgaimage.h"
 #include "model.h"
-#include <iostream>
 
 struct Vertex {
-    int x, y;
-    double z;
+    ScreenPoint position;
     TGAColor color;
 };
 
@@ -19,54 +18,64 @@ constexpr TGAColor red     = {  0,   0, 255, 255};
 constexpr TGAColor blue    = {255, 128,  64, 255};
 constexpr TGAColor yellow  = {  0, 200, 255, 255};
 
-void line(int ax, int ay, int bx, int by, TGAImage &framebuffer, TGAColor color)
+void line(const Vertex& a, const Vertex& b, TGAImage &framebuffer)
 {
+    int ax = a.position.x;
+    int ay = a.position.y;
+    int bx = b.position.x;
+    int by = b.position.y;
     bool steep = std::abs(ax-bx) < std::abs(ay-by);
-    if (steep) { // 如果线段很陡，就转置图像
+    if (steep) {
         std::swap(ax, ay);
         std::swap(bx, by);
     }
-    if (ax >bx)
-    {
+    const Vertex* first = &a;
+    const Vertex* last = &b;
+    if (ax > bx) {
         std::swap(ax, bx);
         std::swap(ay, by);
+        std::swap(first, last);
     }
-    for (int x=ax; x<=bx; x++) {
-        float t = (x-ax) / static_cast<float>(bx-ax);
-        int y = std::round( ay + (by-ay)*t );
-        if (steep) // 如果转置过，就转置回来
-            framebuffer.set(y, x, color);
-        else
-            framebuffer.set(x, y, color);
+    for (int x = ax; x <= bx; ++x) {
+        double t = ax == bx ? 0.0 : static_cast<double>(x-ax) / (bx-ax);
+        int y = static_cast<int>(std::round(ay + (by-ay)*t));
+        TGAColor color;
+        for (int channel = 0; channel < 4; ++channel)
+            color[channel] = static_cast<unsigned char>((1-t)*first->color[channel] + t*last->color[channel]);
+        if (steep) framebuffer.set(y, x, color);
+        else framebuffer.set(x, y, color);
     }
 }
 
-double triangle_area(int ax, int ay, int bx, int by, int cx, int cy)
+double triangle_area(const ScreenPoint& a, const ScreenPoint& b, const ScreenPoint& c)
 {
-    return 0.5*((cx-ax)*(by-ay)-(bx-ax)*(cy-ay));
+    return 0.5 * ((static_cast<double>(c.x)-a.x) * (static_cast<double>(b.y)-a.y)
+                - (static_cast<double>(b.x)-a.x) * (static_cast<double>(c.y)-a.y));
 }
 
-void triangle(Triangle& tri,TGAImage &framebuffer,std::vector<std::vector<double>>& z_buffer)
+void triangle(const Triangle& tri,TGAImage &framebuffer,std::vector<std::vector<double>>& z_buffer)
 {
-    int leftX, leftY, rightX, rightY;
-    leftX =std::min(std::min(tri[0].x,tri[1].x),tri[2].x);
-    leftY =std::min(std::min(tri[0].y,tri[1].y),tri[2].y);
-    rightX =std::max(std::max(tri[0].x,tri[1].x),tri[2].x);
-    rightY =std::max(std::max(tri[0].y,tri[1].y),tri[2].y);
+    const ScreenPoint& p0 = tri[0].position;
+    const ScreenPoint& p1 = tri[1].position;
+    const ScreenPoint& p2 = tri[2].position;
+    const int leftX = std::max(0, std::min({p0.x, p1.x, p2.x}));
+    const int leftY = std::max(0, std::min({p0.y, p1.y, p2.y}));
+    const int rightX = std::min(framebuffer.width()-1, std::max({p0.x, p1.x, p2.x}));
+    const int rightY = std::min(framebuffer.height()-1, std::max({p0.y, p1.y, p2.y}));
+    const double total_area = triangle_area(p0, p1, p2);
+    if (total_area == 0.0) return;
 
-    double total_area = triangle_area(tri[0].x, tri[0].y, tri[1].x, tri[1].y, tri[2].x, tri[2].y);
-
-    for (int y=leftY; y<rightY; y++)
-    {
-        for (int x=leftX; x<rightX; x++)
-        {
-            double a = triangle_area(tri[1].x, tri[1].y, tri[2].x, tri[2].y, x, y) / total_area;
-            double b = triangle_area(tri[2].x, tri[2].y, tri[0].x, tri[0].y, x, y) / total_area;
-            double c = triangle_area(tri[0].x, tri[0].y, tri[1].x, tri[1].y, x, y) / total_area;
+    for (int y = leftY; y <= rightY; ++y) {
+        for (int x = leftX; x <= rightX; ++x) {
+            const ScreenPoint sample{x, y, 0.0};
+            const double a = triangle_area(p1, p2, sample) / total_area;
+            const double b = triangle_area(p2, p0, sample) / total_area;
+            const double c = triangle_area(p0, p1, sample) / total_area;
             if (a<0||b<0||c<0) continue;
-            double z=a*tri[0].z+b*tri[1].z+c*tri[2].z;
-            if (z_buffer[x][y]>z) continue;
-            z_buffer[x][y] = z;
+            double z=a*tri[0].position.z+b*tri[1].position.z+c*tri[2].position.z;
+            double& stored_z = z_buffer[static_cast<std::size_t>(x)][static_cast<std::size_t>(y)];
+            if (stored_z > z) continue;
+            stored_z = z;
             TGAColor color = {static_cast<unsigned char>(a*tri[0].color[0]+b*tri[1].color[0]+c*tri[2].color[0]),
                 static_cast<unsigned char>(a*tri[0].color[1]+b*tri[1].color[1]+c*tri[2].color[1]),
             static_cast<unsigned char>(a*tri[0].color[2]+b*tri[1].color[2]+c*tri[2].color[2]),
@@ -76,35 +85,26 @@ void triangle(Triangle& tri,TGAImage &framebuffer,std::vector<std::vector<double
     }
 }
 
-int main(int argc, char** argv) {
+int main() {
     constexpr int width  = 1024;
     constexpr int height = 1024;
     TGAImage framebuffer(width, height, TGAImage::RGB);
     std::vector<std::vector<double>> z_buffer(
-    width, std::vector<double>(height, -1000)
+    width, std::vector<double>(height, -std::numeric_limits<double>::infinity())
 );
 
-    Model model= load_obj("obj/african_head/african_head.obj");
-    Model cameraModel= to_screen(model,width,height);
+    const Model model = load_obj("obj/african_head/african_head.obj");
+    const ScreenModel screen_model = to_screen(model, width, height);
 
-    for (const auto& face : model.faces) {
-        const Vec3& a = cameraModel.positions[face[0]];
-        const Vec3& b = cameraModel.positions[face[1]];
-        const Vec3& c = cameraModel.positions[face[2]];
-
-        Triangle tri1{{ // 红：最远
-            {static_cast<int>(std::round(a.x)), static_cast<int>(std::round(a.y)), a.z, white},
-            {static_cast<int>(std::round(b.x)), static_cast<int>(std::round(b.y)), b.z, white},
-            {static_cast<int>(std::round(c.x)), static_cast<int>(std::round(c.y)), c.z, white}
+    for (const Face& face : screen_model.faces) {
+        const Triangle tri{{
+            {screen_model.positions[face[0]], white},
+            {screen_model.positions[face[1]], white},
+            {screen_model.positions[face[2]], white}
         }};
-        //triangle(tri1,framebuffer,z_buffer);
-        line(a.x,a.y,b.x,b.y,framebuffer,white);
-        line(b.x,b.y,c.x,c.y,framebuffer,white);
-        line(c.x,c.y,a.x,a.y,framebuffer,white);
-
-
+        triangle(tri, framebuffer, z_buffer);
+        // 线框使用相同顶点：line(tri[0], tri[1], framebuffer);
     }
 
-    return framebuffer.write_tga_file("framebuffer.tga");
-    return 0;
+    return framebuffer.write_tga_file("framebuffer.tga") ? 0 : 1;
 }
