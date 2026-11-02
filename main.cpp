@@ -85,12 +85,12 @@ int main(int argc, char** argv) {
 );
 
     Model model= load_obj("obj/african_head/african_head.obj");
-    to_screen(model,width,height);
+    Model cameraModel= to_screen(model,width,height);
 
     for (const auto& face : model.faces) {
-        const Vec3& a = model.positions[face[0]];
-        const Vec3& b = model.positions[face[1]];
-        const Vec3& c = model.positions[face[2]];
+        const Vec3& a = cameraModel.positions[face[0]];
+        const Vec3& b = cameraModel.positions[face[1]];
+        const Vec3& c = cameraModel.positions[face[2]];
 
         Triangle tri1{{ // 红：最远
             {static_cast<int>(std::round(a.x)), static_cast<int>(std::round(a.y)), a.z, white},

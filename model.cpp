@@ -68,8 +68,9 @@ Model load_obj(const std::string& filename)
     return model;
 }
 
-void to_screen(Model& model,int width, int height)
+Model to_screen(Model& model,int width, int height)
 {
+    Model newmodel1=model;
     double maxX=0;
     double maxY=0;
     double minX=0;
@@ -85,10 +86,10 @@ void to_screen(Model& model,int width, int height)
     int y=maxY-minY;
     for (int i = 0; i < model.positions.size(); ++i)
     {
-        model.positions[i].x=(model.positions[i].x - minX) / (maxX - minX) * (width - 1);
-        model.positions[i].y=(model.positions[i].y-minX) / (maxX - minX) * (height - 1);
+        newmodel1.positions[i].x=(model.positions[i].x - minX) / (maxX - minX) * (width - 1);
+        newmodel1.positions[i].y=(model.positions[i].y-minX) / (maxX - minX) * (height - 1);
     }
-
+    return newmodel1;
 }
 
 
