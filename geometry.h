@@ -5,6 +5,27 @@
 # pragma once
 #include <cmath>
 #include "model.h"
+
+struct Vec4
+{
+    double x, y, z, w;
+};
+
+struct Matrix4
+{
+    double m[4][4]{};
+
+    static Matrix4 newOne()
+    {
+        return {{
+            {1,0,0,0},
+                {0,1,0,0},
+                {0,0,1,0},
+                {0,0,0,1}
+        }};
+    }
+};
+
 inline Vec3 operator+(const Vec3& a, const Vec3& b)
 {
     return Vec3(a.x + b.x, a.y + b.y, a.z + b.z);
@@ -54,4 +75,25 @@ inline Vec3 normalize(const Vec3& a)
     double len = length(a);
     if (len == 0) return {0, 0, 0};
     return {a.x / len, a.y / len, a.z / len};
+}
+inline  Vec4 operator*(const Matrix4& a, const Vec4& b)
+{
+    return Vec4{
+        a.m[0][0] * b.x + a.m[0][1] * b.y + a.m[0][2] * b.z + a.m[0][3] * b.w,
+        a.m[1][0] * b.x + a.m[1][1] * b.y + a.m[1][2] * b.z + a.m[1][3] * b.w,
+        a.m[2][0] * b.x + a.m[2][1] * b.y + a.m[2][2] * b.z + a.m[2][3] * b.w,
+        a.m[3][0] *b.x + a.m[3][1] * b.y + a.m[3][2] * b.z + a.m[3][3] * b.w
+    };
+}
+inline Matrix4 operator*(const Matrix4& a, const Matrix4& b) {
+    Matrix4 result{};
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            for (int k = 0; k < 4; ++k) {
+                result.m[i][j] += a.m[i][k] * b.m[k][j];
+            }
+        }
+    }
+
+    return result;
 }

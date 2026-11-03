@@ -4,7 +4,7 @@
 #include <vector>
 #include <string>
 
-// 模型空间：保留浮点精度，供后续坐标变换使用。
+// 规定为列向量
 struct Vec3 {
     double x, y, z;
 };
