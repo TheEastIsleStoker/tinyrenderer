@@ -97,3 +97,34 @@ inline Matrix4 operator*(const Matrix4& a, const Matrix4& b) {
 
     return result;
 }
+Matrix4 translation(double x, double y, double z)
+{
+    return Matrix4{
+        {
+            {1,0,0,x},
+            {0,1,0,y},
+            {0,0,1,z},
+            {0,0,0,1}
+        }
+    };
+}
+Matrix4 scaling(double x, double y, double z)
+{
+    return Matrix4{
+        {
+            {x,0,0,0},
+            {0,y,0,0},
+            {0,0,z,0},
+            {0,0,0,1}
+        }};
+}
+Matrix4 rotation_z(double radians)
+{
+    return Matrix4{
+        {
+            {std::cos(radians),-std::sin(radians),0,0},
+            {std::sin(radians),std::cos(radians),0,0},
+            {0,0,1,0},
+            {0,0,0,1}
+        }};
+}
