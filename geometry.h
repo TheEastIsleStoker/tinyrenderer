@@ -97,7 +97,7 @@ inline Matrix4 operator*(const Matrix4& a, const Matrix4& b) {
 
     return result;
 }
-Matrix4 translation(double x, double y, double z)
+inline Matrix4 translation(double x, double y, double z)
 {
     return Matrix4{
         {
@@ -108,7 +108,7 @@ Matrix4 translation(double x, double y, double z)
         }
     };
 }
-Matrix4 scaling(double x, double y, double z)
+inline Matrix4 scaling(double x, double y, double z)
 {
     return Matrix4{
         {
@@ -118,7 +118,7 @@ Matrix4 scaling(double x, double y, double z)
             {0,0,0,1}
         }};
 }
-Matrix4 rotation_z(double radians)
+inline Matrix4 rotation_z(double radians)
 {
     return Matrix4{
         {
