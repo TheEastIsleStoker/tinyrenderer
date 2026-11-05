@@ -5,7 +5,7 @@
 # pragma once
 #include <cmath>
 #include <stdexcept>
-
+#include <numbers>
 #include "model.h"
 
 struct Vec4
@@ -152,5 +152,26 @@ inline Matrix4 look_at(const Vec3& eye, const Vec3& target, const Vec3& up)
             {true_up.x, true_up.y, true_up.z, -dot(true_up,eye)},
             {-forward.x, -forward.y, -forward.z, dot(forward,eye)},
             {0,0,0,1}
+        }};
+}
+/// 实现透视矩阵
+/// @param fov_y 垂直方向的视野角，单位为弧度
+/// @param aspect 画布宽高比
+/// @param near_plane 近裁剪面到相机的正距离
+/// @param far_plane 远裁剪面到相机的正距离
+inline Matrix4 perspective(double fov_y, double aspect, double near_plane, double far_plane)
+{
+    if (fov_y>=std::numbers::pi||fov_y<=0) throw std::invalid_argument("视野角大小<0或大于180");
+    if (aspect<=0) throw std::invalid_argument("长宽比小于0");
+    if (near_plane<=0||near_plane>=far_plane) throw std::invalid_argument("近裁切面异常");
+
+    double f = 1.0 / std::tan(fov_y / 2.0);//视野角对应的投影缩放系数
+
+    return Matrix4{
+        {
+            {f/aspect,0,0,0},
+            {0,f,0,0},
+            {0,0,-(far_plane+near_plane)/(far_plane-near_plane),-(2*far_plane*near_plane)/(far_plane-near_plane)},
+            {0,0,-1,0},
         }};
 }
