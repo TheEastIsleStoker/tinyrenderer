@@ -4,6 +4,8 @@
 
 # pragma once
 #include <cmath>
+#include <stdexcept>
+
 #include "model.h"
 
 struct Vec4
@@ -125,6 +127,30 @@ inline Matrix4 rotation_z(double radians)
             {std::cos(radians),-std::sin(radians),0,0},
             {std::sin(radians),std::cos(radians),0,0},
             {0,0,1,0},
+            {0,0,0,1}
+        }};
+}
+inline Matrix4 look_at(const Vec3& eye, const Vec3& target, const Vec3& up)
+{
+    constexpr double epsilon = 1e-8;
+    Vec3 forward = target - eye;
+    if (length(forward) < epsilon) {
+        throw std::invalid_argument("eye 和 target 不能重合");
+    }
+    forward = normalize(forward);
+    if (length(up) < epsilon) {
+        throw std::invalid_argument("up 不能是零向量");
+    }
+    Vec3 right = cross(forward,up );
+    if (length(right) < epsilon) {
+        throw std::invalid_argument("up 不能与视线平行");
+    }
+    right = normalize(right);
+    Vec3 true_up = cross(right,forward);
+    return Matrix4{{
+            {right.x,right.y,right.z,-dot(right,eye)},
+            {true_up.x, true_up.y, true_up.z, -dot(true_up,eye)},
+            {-forward.x, -forward.y, -forward.z, dot(forward,eye)},
             {0,0,0,1}
         }};
 }
