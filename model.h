@@ -9,7 +9,7 @@ struct Vec3 {
     double x, y, z;
 };
 
-// 当前光栅器的输入：x/y 已取整为像素坐标，z 保留浮点精度。
+// 光栅器输入：x/y 为整数像素坐标，z 为 NDC 深度（[-1, 1]，越小越近）。
 struct ScreenPoint {
     int x, y;
     double z;
@@ -28,4 +28,5 @@ struct ScreenModel {
 };
 
 Model load_obj(const std::string& filename);
+// 旧的包围盒映射保留模型空间 z，仅用于无需 NDC 深度的绘制。
 ScreenModel to_screen(const Model& model, int width, int height);
