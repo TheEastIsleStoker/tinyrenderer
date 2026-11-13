@@ -10,6 +10,12 @@
 #include "model.h"
 #include "geometry.h"
 
+struct ClipVertex
+{
+    Vec4 position;
+    Vec4 color;
+};
+
 struct Vertex {
     ScreenPoint position;
     TGAColor color;
@@ -160,7 +166,82 @@ void triangle(
     }
 }
 
-Triangle project_triangle(
+//顶点变到裁剪空间
+ClipVertex to_clip_vertex(const Vec3& position,const TGAColor& color,const Matrix4& mvp)
+{
+    const Vec4 clip_position =
+        mvp * Vec4{position.x, position.y, position.z, 1.0};
+
+    const Vec4 clip_color{
+        static_cast<double>(color[0]),
+        static_cast<double>(color[1]),
+        static_cast<double>(color[2]),
+        static_cast<double>(color[3])
+    };
+
+    return ClipVertex{clip_position, clip_color};
+}
+
+std::vector<ClipVertex> clip_against_near(const std::array<ClipVertex, 3>& vertices)
+{
+    std::vector<ClipVertex> result;
+    result.reserve(4);
+    for (std::size_t i = 0; i < vertices.size(); ++i)
+    {
+        const ClipVertex& a=vertices[i];
+        const ClipVertex& b=vertices[(i + 1) % vertices.size()];
+
+        const double da =a.position.z + a.position.w;
+        const double db =b.position.z + b.position.w;
+        if (da >= 0.0) result.push_back(a);
+
+        if ((da>0.0&&db<0.0)||(da<0.0&&db>0.0))
+        {
+            const double t = da / (da - db);
+
+            const auto interpolate = [t](const Vec4& from, const Vec4& to) {
+                return Vec4{
+                    std::lerp(from.x, to.x, t),
+                    std::lerp(from.y, to.y, t),
+                    std::lerp(from.z, to.z, t),
+                    std::lerp(from.w, to.w, t)
+                };
+            };
+
+            result.push_back(ClipVertex{
+                interpolate(a.position, b.position),
+                interpolate(a.color, b.color)
+            });
+        }
+    }
+    return result;
+}
+
+
+//算出屏幕像素坐标和深度
+Vertex clip_to_screen(const ClipVertex& vertex,int width,int height)
+{
+    const Vec4& p = vertex.position;
+    const Vec3 ndc{p.x / p.w, p.y / p.w, p.z / p.w};
+
+    const ScreenPoint screen_position{
+        static_cast<int>(std::round((ndc.x + 1.0) * 0.5 * (width - 1))),
+        static_cast<int>(std::round((ndc.y + 1.0) * 0.5 * (height - 1))),
+        ndc.z
+    };
+
+    const TGAColor color{{
+        static_cast<unsigned char>(std::round(vertex.color.x)),
+        static_cast<unsigned char>(std::round(vertex.color.y)),
+        static_cast<unsigned char>(std::round(vertex.color.z)),
+        static_cast<unsigned char>(std::round(vertex.color.w))
+    }};
+
+    return Vertex{screen_position, color};
+}
+
+//对三个顶点各调用一次，把结果装成一个屏幕三角形
+std::vector<Triangle> project_triangle(
     const std::array<Vec3, 3>& positions,
     const std::array<TGAColor, 3>& colors,
     const Matrix4& model_matrix,
@@ -170,29 +251,31 @@ Triangle project_triangle(
     int height
 )
 {
-    Triangle projected{};
-    for (std::size_t i = 0; i < positions.size(); ++i) {
-        const Vec3& position = positions[i];
-        const Vec4 world_position =
-            model_matrix * Vec4{position.x, position.y, position.z, 1.0};
-        const Vec4 view_position = view_matrix * world_position;
-        const Vec4 clip_position = projection_matrix * view_position;
+    const Matrix4 mvp = projection_matrix * view_matrix * model_matrix;
 
-        // 测试顶点均在视锥内，clip_position.w 为正。
-        const Vec3 ndc{
-            clip_position.x / clip_position.w,
-            clip_position.y / clip_position.w,
-            clip_position.z / clip_position.w
-        };
-
-        const ScreenPoint screen_position{
-            static_cast<int>(std::round((ndc.x + 1.0) * 0.5 * (width - 1))),
-            static_cast<int>(std::round((ndc.y + 1.0) * 0.5 * (height - 1))),
-            ndc.z
-        };
-        projected[i] = Vertex{screen_position, colors[i]};
+    std::array<ClipVertex, 3> clip_vertices{};
+    for (std::size_t i = 0; i < clip_vertices.size(); ++i) {
+        clip_vertices[i] = to_clip_vertex(positions[i], colors[i], mvp);
     }
-    return projected;
+
+    const auto polygon = clip_against_near(clip_vertices);
+    if (polygon.size() < 3) return {};
+
+    std::vector<Vertex> screen_vertices;
+    for (const ClipVertex& vertex : polygon) {
+        const double w = vertex.position.w;
+        if (!std::isfinite(w) || w <= 1e-8) return {};
+
+        screen_vertices.push_back(clip_to_screen(vertex, width, height));
+    }
+
+    std::vector<Triangle> triangles;
+    for (std::size_t i = 1; i + 1 < screen_vertices.size(); ++i) {
+        triangles.push_back(Triangle{
+            screen_vertices[0], screen_vertices[i], screen_vertices[i + 1]
+        });
+    }
+    return triangles;
 }
 
 TGAImage make_depth_image(const DepthBuffer& z_buffer, int width, int height)
@@ -232,32 +315,9 @@ int main()
     constexpr int width = 1024;
     constexpr int height = 1024;
 
-    TGAImage framebuffer(width, height, TGAImage::RGB);
-
-    DepthBuffer z_buffer(
-        width,
-        std::vector<double>(
-            height,
-            std::numeric_limits<double>::infinity()
-        )
-    );
-
-    const std::array<Vec3, 3> triangle_a_positions{{
-        {-0.8, -0.65,  0.5},
-        { 0.8, -0.65, -0.5},
-        { 0.0,  0.80,  0.0}
-    }};
-
-    const std::array<Vec3, 3> triangle_b_positions{{
-        {-0.8,  0.5, -0.5},
-        { 0.8,  0.5,  0.5},
-        { 0.0, -0.8,  0.0}
-    }};
-
-    // 模型矩阵：这里先使用单位矩阵。
     const Matrix4 model_matrix = Matrix4::newOne();
 
-    // 相机位于 (0, 0, 3)，看向原点。
+    // 相机从 z = 3 朝 -Z 看，近裁剪面位于世界坐标 z = 2.9。
     const Matrix4 view_matrix = look_at(
         {0.0, 0.0, 3.0},
         {0.0, 0.0, 0.0},
@@ -271,25 +331,22 @@ int main()
         10.0
     );
 
-    const Triangle triangle_a = project_triangle(
-        triangle_a_positions,
-        {red, red, red},
-        model_matrix, view_matrix, projection_matrix,
-        width, height
+    const std::array<Vec3, 3> positions{{
+        {-1.0, -0.8, 0.0},
+        { 1.0, -0.8, 0.0},
+        { 0.0,  1.0, 0.0}
+    }};
+    const auto triangles = project_triangle(
+        positions, {red, green, blue},
+        model_matrix, view_matrix, projection_matrix, width, height
     );
 
-    const Triangle triangle_b = project_triangle(
-        triangle_b_positions,
-        {green, green, green},
-        model_matrix, view_matrix, projection_matrix,
-        width, height
+    TGAImage framebuffer(width, height, TGAImage::RGB);
+    DepthBuffer z_buffer(
+        width, std::vector<double>(height, std::numeric_limits<double>::infinity())
     );
-
-    triangle(triangle_a, framebuffer, z_buffer);
-    triangle(triangle_b, framebuffer, z_buffer);
-    
-    if (!framebuffer.write_tga_file("framebuffer.tga", true, false)) return 1;
-
-    const TGAImage depth_image = make_depth_image(z_buffer, width, height);
-    return depth_image.write_tga_file("depth.tga", true, false) ? 0 : 1;
+    for (const Triangle& tri : triangles) {
+        triangle(tri, framebuffer, z_buffer);
+    }
+    return framebuffer.write_tga_file("framebuffer.tga", true, false) ? 0 : 1;
 }
