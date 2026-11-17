@@ -3,6 +3,7 @@
 #include <limits>
 #include <array>
 #include <cstddef>
+#include <format>
 #include <numbers>
 #include <vector>
 
@@ -244,7 +245,7 @@ Vertex clip_to_screen(const ClipVertex& vertex,int width,int height)
     return Vertex{screen_position, color};
 }
 
-//对三个顶点各调用一次，把结果装成一个屏幕三角形
+
 std::vector<Triangle> project_triangle(
     const std::array<Vec3, 3>& positions,
     const std::array<TGAColor, 3>& colors,
@@ -294,14 +295,14 @@ TGAImage make_depth_image(const DepthBuffer& z_buffer, int width, int height)
         }
     }
 
-    // 按已绘制像素的深度范围拉伸灰度，便于观察较小的深度变化。
+
     const double depth_range = farthest_z - nearest_z;
     TGAImage depth_image(width, height, TGAImage::GRAYSCALE);
     for (int x = 0; x < width; ++x) {
         const std::vector<double>& column = z_buffer[static_cast<std::size_t>(x)];
         for (int y = 0; y < height; ++y) {
             const double z = column[static_cast<std::size_t>(y)];
-            if (!std::isfinite(z)) continue;  // 未绘制的像素保留黑色。
+            if (!std::isfinite(z)) continue;
 
             const double brightness = depth_range > 0.0
                 ? (farthest_z - z) / depth_range
@@ -320,6 +321,8 @@ int main()
     constexpr int height = 1024;
 
     const bool cull_back_faces=true;
+
+    Model model=load_obj("obj/african_head/african_head.obj");
     const Matrix4 model_matrix = Matrix4::newOne();
 
     const Matrix4 view_matrix = look_at(
@@ -349,8 +352,17 @@ int main()
     DepthBuffer z_buffer(
         width, std::vector<double>(height, std::numeric_limits<double>::infinity())
     );
-    for (const Triangle& tri : triangles) {
-        triangle(tri, framebuffer, z_buffer,cull_back_faces);
+    for (const Face& face : model.faces) {
+        const std::array<Vec3, 3> pos{
+            model.positions[face[0]],
+            model.positions[face[1]],
+            model.positions[face[2]]
+        };
+        std::vector<Triangle> trian=project_triangle(pos,{white,white,white},model_matrix,view_matrix,projection_matrix,width,height);
+
+        for (const Triangle& tri : trian) {
+            triangle(tri, framebuffer, z_buffer, cull_back_faces);
+        }
     }
     return framebuffer.write_tga_file("framebuffer.tga", true, false) ? 0 : 1;
 }
