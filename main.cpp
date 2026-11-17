@@ -82,23 +82,29 @@ double triangle_area(
 )
 {
     return 0.5 * (
-        (static_cast<double>(c.x) - a.x) *
-        (static_cast<double>(b.y) - a.y)
-        -
         (static_cast<double>(b.x) - a.x) *
         (static_cast<double>(c.y) - a.y)
+        -
+        (static_cast<double>(b.y) - a.y) *
+        (static_cast<double>(c.x) - a.x)
     );
 }
 
 void triangle(
     const Triangle& tri,
     TGAImage& framebuffer,
-    DepthBuffer& z_buffer
+    DepthBuffer& z_buffer,
+    bool cull_back_faces
 )
 {
     const ScreenPoint& p0 = tri[0].position;
     const ScreenPoint& p1 = tri[1].position;
     const ScreenPoint& p2 = tri[2].position;
+
+    const double total_area = triangle_area(p0, p1, p2);
+    if (total_area == 0.0) return;
+    if (total_area < 0&&cull_back_faces) return;
+
 
     const int leftX = std::max(0, std::min({p0.x, p1.x, p2.x}));
     const int leftY = std::max(0, std::min({p0.y, p1.y, p2.y}));
@@ -111,8 +117,6 @@ void triangle(
         std::max({p0.y, p1.y, p2.y})
     );
 
-    const double total_area = triangle_area(p0, p1, p2);
-    if (total_area == 0.0) return;
 
     for (int y = leftY; y <= rightY; ++y) {
         for (int x = leftX; x <= rightX; ++x) {
@@ -315,9 +319,9 @@ int main()
     constexpr int width = 1024;
     constexpr int height = 1024;
 
+    const bool cull_back_faces=true;
     const Matrix4 model_matrix = Matrix4::newOne();
 
-    // 相机从 z = 3 朝 -Z 看，近裁剪面位于世界坐标 z = 2.9。
     const Matrix4 view_matrix = look_at(
         {0.0, 0.0, 3.0},
         {0.0, 0.0, 0.0},
@@ -346,7 +350,7 @@ int main()
         width, std::vector<double>(height, std::numeric_limits<double>::infinity())
     );
     for (const Triangle& tri : triangles) {
-        triangle(tri, framebuffer, z_buffer);
+        triangle(tri, framebuffer, z_buffer,cull_back_faces);
     }
     return framebuffer.write_tga_file("framebuffer.tga", true, false) ? 0 : 1;
 }
