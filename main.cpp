@@ -32,6 +32,17 @@ constexpr TGAColor red    = {  0,   0, 255, 255};
 constexpr TGAColor blue   = {255, 128,  64, 255};
 constexpr TGAColor yellow = {  0, 200, 255, 255};
 
+TGAColor uv_to_debug_color(const Vec2& uv)
+{
+    const double u = std::clamp(uv.x, 0.0, 1.0);
+    const double v = std::clamp(uv.y, 0.0, 1.0);
+
+    const auto red = static_cast<std::uint8_t>(std::lround(u * 255.0));
+    const auto green = static_cast<std::uint8_t>(std::lround(v * 255.0));
+
+    return TGAColor{{0, green, red, 255}};
+}
+
 void line(const Vertex& a, const Vertex& b, TGAImage& framebuffer)
 {
     int ax = a.position.x;
@@ -358,7 +369,12 @@ int main()
             model.positions[face[1].position_index],
             model.positions[face[2].position_index]
         };
-        std::vector<Triangle> trian=project_triangle(pos,{white,white,white},model_matrix,view_matrix,projection_matrix,width,height);
+        const std::array<TGAColor, 3> colors{
+            uv_to_debug_color(model.uvs[face[0].uv_index]),
+            uv_to_debug_color(model.uvs[face[1].uv_index]),
+            uv_to_debug_color(model.uvs[face[2].uv_index])
+        };
+        std::vector<Triangle> trian=project_triangle(pos,colors,model_matrix,view_matrix,projection_matrix,width,height);
 
         for (const Triangle& tri : trian) {
             triangle(tri, framebuffer, z_buffer, cull_back_faces);
