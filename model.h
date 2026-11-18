@@ -9,16 +9,27 @@ struct Vec3 {
     double x, y, z;
 };
 
+struct Vec2
+{
+    double x, y;
+};
+
 // 光栅器输入：x/y 为整数像素坐标，z 为 NDC 深度（[-1, 1]，越小越近）。
 struct ScreenPoint {
     int x, y;
     double z;
 };
 
-using Face = std::array<std::size_t, 3>;
+struct FaceCorner
+{
+    std::size_t position_index, uv_index;
+};
+
+using Face = std::array<FaceCorner, 3>;
 
 struct Model {
     std::vector<Vec3> positions;
+    std::vector<Vec2> uvs;
     std::vector<Face> faces;
 };
 

@@ -8,7 +8,51 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <charconv>
 
+
+FaceCorner parse_face_corner(
+    const std::string& token,
+    std::size_t position_count,
+    std::size_t uv_count
+)
+{
+    const auto first_slash = token.find('/');
+    if (first_slash == std::string::npos) {
+        throw std::runtime_error("缺少 UV 索引: " + token);
+    }
+
+    const auto uv_start = first_slash + 1;
+    const auto second_slash = token.find('/', uv_start);
+    const auto uv_end = second_slash == std::string::npos
+        ? token.size()
+        : second_slash;
+
+    const auto parse_index = [&](std::size_t start, std::size_t end,
+                                 std::size_t count, const std::string& name) {
+        if (start == end) {
+            throw std::runtime_error("缺少" + name + "索引: " + token);
+        }
+
+        const char* first = token.data() + start;
+        const char* last = token.data() + end;
+        std::size_t index = 0;
+        const auto [ptr, ec] = std::from_chars(first, last, index);
+
+        if (ec != std::errc{} || ptr != last || index == 0) {
+            throw std::runtime_error(name + "索引必须是有效的正整数: " + token);
+        }
+        if (index > count) {
+            throw std::runtime_error(name + "索引越界: " + token);
+        }
+
+        return index - 1;
+    };
+
+    const auto position_index = parse_index(0, first_slash, position_count, "位置");
+    const auto uv_index = parse_index(uv_start, uv_end, uv_count, "UV");
+    return FaceCorner{position_index, uv_index};
+}
 
 Model load_obj(const std::string& filename)
 {
@@ -34,27 +78,21 @@ Model load_obj(const std::string& filename)
 
             model.positions.push_back(position);
         }
+        else if (type == "vt") {
+            Vec2 uv{};
+            if (!(row >> uv.x >> uv.y)) {
+                throw std::runtime_error("纹理坐标格式错误: " + line);
+            }
+            model.uvs.push_back(uv);
+        }
         else if (type == "f") {
             Face face;
-
             for (std::size_t i = 0; i < face.size(); ++i) {
                 std::string item;
-
-                if (!(row >> item)) {
-                    throw std::runtime_error("面的顶点不足三个");
+                if (!(row >> item) || item.front() == '#') {
+                    throw std::runtime_error("面的顶点不足三个: " + line);
                 }
-
-                std::string position_index =
-                    item.substr(0, item.find('/'));
-
-                int index = std::stoi(position_index);
-
-                if (index <= 0 ||
-                    static_cast<std::size_t>(index) > model.positions.size()) {
-                    throw std::runtime_error("不支持的索引或索引越界");
-                    }
-
-                face[i] = static_cast<std::size_t>(index - 1);
+                face[i] = parse_face_corner(item, model.positions.size(), model.uvs.size());
             }
 
             std::string extra;

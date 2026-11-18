@@ -354,9 +354,9 @@ int main()
     );
     for (const Face& face : model.faces) {
         const std::array<Vec3, 3> pos{
-            model.positions[face[0]],
-            model.positions[face[1]],
-            model.positions[face[2]]
+            model.positions[face[0].position_index],
+            model.positions[face[1].position_index],
+            model.positions[face[2].position_index]
         };
         std::vector<Triangle> trian=project_triangle(pos,{white,white,white},model_matrix,view_matrix,projection_matrix,width,height);
 
