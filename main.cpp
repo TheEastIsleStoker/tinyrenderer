@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <format>
+#include <iostream>
 #include <numbers>
 #include <vector>
 
@@ -326,6 +327,25 @@ TGAImage make_depth_image(const DepthBuffer& z_buffer, int width, int height)
     return depth_image;
 }
 
+TGAImage load_texture(const std::string& filename)
+{
+    TGAImage texture;
+    if (!texture.read_tga_file(filename)) {
+        throw std::runtime_error("无法读取纹理: " + filename);
+    }
+
+    if (texture.width() <= 0 || texture.height() <= 0) {
+        throw std::runtime_error("纹理尺寸无效: " + filename);
+    }
+
+    const TGAColor pixel = texture.get(0, 0);
+    if (pixel.bytespp != TGAImage::RGB && pixel.bytespp != TGAImage::RGBA) {
+        throw std::runtime_error("纹理必须是 RGB 或 RGBA: " + filename);
+    }
+
+    return texture;
+}
+
 int main()
 {
     constexpr int width = 1024;
@@ -334,6 +354,13 @@ int main()
     const bool cull_back_faces=true;
 
     Model model=load_obj("obj/african_head/african_head.obj");
+    const TGAImage diffuse = load_texture("obj/african_head/african_head_diffuse.tga");
+
+    const TGAColor pixel = diffuse.get(0, 0);
+    std::cout << "纹理宽度: " << diffuse.width() << '\n'
+          << "纹理高度: " << diffuse.height() << '\n'
+          << "每像素字节数: " << static_cast<int>(pixel.bytespp) << '\n';
+
     const Matrix4 model_matrix = Matrix4::newOne();
 
     const Matrix4 view_matrix = look_at(
