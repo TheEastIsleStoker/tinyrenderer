@@ -346,6 +346,23 @@ TGAImage load_texture(const std::string& filename)
     return texture;
 }
 
+TGAColor sample_nearest(
+    const TGAImage& texture,
+    const Vec2& uv
+)
+{
+    if (texture.width() <= 0 || texture.height() <= 0) throw std::runtime_error("纹理宽高必须大于零");
+    if (!std::isfinite(uv.x)||!std::isfinite(uv.y)) throw std::runtime_error("U、V 必须是有限数值");
+
+    const double u = std::clamp(uv.x, 0.0, 1.0);
+    const double v = std::clamp(uv.y, 0.0, 1.0);
+
+    const int x = static_cast<int>(std::round(u * (texture.width() - 1)));
+    const int y = static_cast<int>(std::round((1.0 - v) * (texture.height() - 1)));
+
+    return texture.get(x, y);
+}
+
 int main()
 {
     constexpr int width = 1024;
