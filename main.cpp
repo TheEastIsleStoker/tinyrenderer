@@ -15,36 +15,23 @@
 struct ClipVertex
 {
     Vec4 position;
-    Vec4 color;
+    Vec2 uv;
 };
 
 struct Vertex {
     ScreenPoint position;
-    TGAColor color;
+    Vec2 uv;
 };
 
 using Triangle = std::array<Vertex, 3>;
 using DepthBuffer = std::vector<std::vector<double>>;
 
-// TGAColor 使用 BGRA 顺序。
-constexpr TGAColor white  = {255, 255, 255, 255};
-constexpr TGAColor green  = {  0, 255,   0, 255};
-constexpr TGAColor red    = {  0,   0, 255, 255};
-constexpr TGAColor blue   = {255, 128,  64, 255};
-constexpr TGAColor yellow = {  0, 200, 255, 255};
-
-TGAColor uv_to_debug_color(const Vec2& uv)
-{
-    const double u = std::clamp(uv.x, 0.0, 1.0);
-    const double v = std::clamp(uv.y, 0.0, 1.0);
-
-    const auto red = static_cast<std::uint8_t>(std::lround(u * 255.0));
-    const auto green = static_cast<std::uint8_t>(std::lround(v * 255.0));
-
-    return TGAColor{{0, green, red, 255}};
-}
-
-void line(const Vertex& a, const Vertex& b, TGAImage& framebuffer)
+void line(
+    const Vertex& a,
+    const Vertex& b,
+    TGAImage& framebuffer,
+    const TGAColor& color
+)
 {
     int ax = a.position.x;
     int ay = a.position.y;
@@ -57,13 +44,9 @@ void line(const Vertex& a, const Vertex& b, TGAImage& framebuffer)
         std::swap(bx, by);
     }
 
-    const Vertex* first = &a;
-    const Vertex* last = &b;
-
     if (ax > bx) {
         std::swap(ax, bx);
         std::swap(ay, by);
-        std::swap(first, last);
     }
 
     for (int x = ax; x <= bx; ++x) {
@@ -72,13 +55,6 @@ void line(const Vertex& a, const Vertex& b, TGAImage& framebuffer)
             : static_cast<double>(x - ax) / (bx - ax);
 
         int y = static_cast<int>(std::round(ay + (by - ay) * t));
-
-        TGAColor color;
-        for (int channel = 0; channel < 4; ++channel) {
-            color[channel] = static_cast<unsigned char>(
-                (1 - t) * first->color[channel] + t * last->color[channel]
-            );
-        }
 
         if (steep) {
             framebuffer.set(y, x, color);
@@ -103,100 +79,19 @@ double triangle_area(
     );
 }
 
-void triangle(
-    const Triangle& tri,
-    TGAImage& framebuffer,
-    DepthBuffer& z_buffer,
-    bool cull_back_faces
-)
-{
-    const ScreenPoint& p0 = tri[0].position;
-    const ScreenPoint& p1 = tri[1].position;
-    const ScreenPoint& p2 = tri[2].position;
 
-    const double total_area = triangle_area(p0, p1, p2);
-    if (total_area == 0.0) return;
-    if (total_area < 0&&cull_back_faces) return;
-
-
-    const int leftX = std::max(0, std::min({p0.x, p1.x, p2.x}));
-    const int leftY = std::max(0, std::min({p0.y, p1.y, p2.y}));
-    const int rightX = std::min(
-        framebuffer.width() - 1,
-        std::max({p0.x, p1.x, p2.x})
-    );
-    const int rightY = std::min(
-        framebuffer.height() - 1,
-        std::max({p0.y, p1.y, p2.y})
-    );
-
-
-    for (int y = leftY; y <= rightY; ++y) {
-        for (int x = leftX; x <= rightX; ++x) {
-            const ScreenPoint sample{x, y, 0.0};
-
-            const double a = triangle_area(p1, p2, sample) / total_area;
-            const double b = triangle_area(p2, p0, sample) / total_area;
-            const double c = triangle_area(p0, p1, sample) / total_area;
-
-            if (a < 0 || b < 0 || c < 0) continue;
-
-            const double z =
-                a * tri[0].position.z +
-                b * tri[1].position.z +
-                c * tri[2].position.z;
-
-            double& stored_z =
-                z_buffer[static_cast<std::size_t>(x)]
-                        [static_cast<std::size_t>(y)];
-
-            // NDC 深度越小越近；深度相等时保留先绘制的像素。
-            if (z >= stored_z) continue;
-
-            stored_z = z;
-
-            TGAColor color = {
-                static_cast<unsigned char>(
-                    a * tri[0].color[0] +
-                    b * tri[1].color[0] +
-                    c * tri[2].color[0]
-                ),
-                static_cast<unsigned char>(
-                    a * tri[0].color[1] +
-                    b * tri[1].color[1] +
-                    c * tri[2].color[1]
-                ),
-                static_cast<unsigned char>(
-                    a * tri[0].color[2] +
-                    b * tri[1].color[2] +
-                    c * tri[2].color[2]
-                ),
-                static_cast<unsigned char>(
-                    a * tri[0].color[3] +
-                    b * tri[1].color[3] +
-                    c * tri[2].color[3]
-                )
-            };
-
-            framebuffer.set(x, y, color);
-        }
-    }
-}
 
 //顶点变到裁剪空间
-ClipVertex to_clip_vertex(const Vec3& position,const TGAColor& color,const Matrix4& mvp)
+ClipVertex to_clip_vertex(
+    const Vec3& position,
+    const Vec2& uv,
+    const Matrix4& mvp
+)
 {
     const Vec4 clip_position =
         mvp * Vec4{position.x, position.y, position.z, 1.0};
 
-    const Vec4 clip_color{
-        static_cast<double>(color[0]),
-        static_cast<double>(color[1]),
-        static_cast<double>(color[2]),
-        static_cast<double>(color[3])
-    };
-
-    return ClipVertex{clip_position, clip_color};
+    return ClipVertex{clip_position, uv};
 }
 
 std::vector<ClipVertex> clip_against_near(const std::array<ClipVertex, 3>& vertices)
@@ -225,9 +120,16 @@ std::vector<ClipVertex> clip_against_near(const std::array<ClipVertex, 3>& verti
                 };
             };
 
+            const auto interpolate2 = [t](const Vec2& from, const Vec2& to)
+            {
+                return Vec2{
+                    std::lerp(from.x, to.x, t),
+                    std::lerp(from.y, to.y, t),
+                };
+            };
             result.push_back(ClipVertex{
                 interpolate(a.position, b.position),
-                interpolate(a.color, b.color)
+                interpolate2(a.uv, b.uv),
             });
         }
     }
@@ -247,20 +149,13 @@ Vertex clip_to_screen(const ClipVertex& vertex,int width,int height)
         ndc.z
     };
 
-    const TGAColor color{{
-        static_cast<unsigned char>(std::round(vertex.color.x)),
-        static_cast<unsigned char>(std::round(vertex.color.y)),
-        static_cast<unsigned char>(std::round(vertex.color.z)),
-        static_cast<unsigned char>(std::round(vertex.color.w))
-    }};
-
-    return Vertex{screen_position, color};
+    return Vertex{screen_position, vertex.uv};
 }
 
 
 std::vector<Triangle> project_triangle(
     const std::array<Vec3, 3>& positions,
-    const std::array<TGAColor, 3>& colors,
+    const std::array<Vec2, 3>& uvs,
     const Matrix4& model_matrix,
     const Matrix4& view_matrix,
     const Matrix4& projection_matrix,
@@ -272,7 +167,7 @@ std::vector<Triangle> project_triangle(
 
     std::array<ClipVertex, 3> clip_vertices{};
     for (std::size_t i = 0; i < clip_vertices.size(); ++i) {
-        clip_vertices[i] = to_clip_vertex(positions[i], colors[i], mvp);
+        clip_vertices[i] = to_clip_vertex(positions[i], uvs[i], mvp);
     }
 
     const auto polygon = clip_against_near(clip_vertices);
@@ -363,6 +258,70 @@ TGAColor sample_nearest(
     return texture.get(x, y);
 }
 
+void triangle(
+    const Triangle& tri,
+    TGAImage& framebuffer,
+    DepthBuffer& z_buffer,
+    bool cull_back_faces,
+    const TGAImage& texture
+)
+{
+    const ScreenPoint& p0 = tri[0].position;
+    const ScreenPoint& p1 = tri[1].position;
+    const ScreenPoint& p2 = tri[2].position;
+
+    const double total_area = triangle_area(p0, p1, p2);
+    if (total_area == 0.0) return;
+    if (total_area < 0&&cull_back_faces) return;
+
+
+    const int leftX = std::max(0, std::min({p0.x, p1.x, p2.x}));
+    const int leftY = std::max(0, std::min({p0.y, p1.y, p2.y}));
+    const int rightX = std::min(
+        framebuffer.width() - 1,
+        std::max({p0.x, p1.x, p2.x})
+    );
+    const int rightY = std::min(
+        framebuffer.height() - 1,
+        std::max({p0.y, p1.y, p2.y})
+    );
+
+
+    for (int y = leftY; y <= rightY; ++y) {
+        for (int x = leftX; x <= rightX; ++x) {
+            const ScreenPoint sample{x, y, 0.0};
+
+            const double a = triangle_area(p1, p2, sample) / total_area;
+            const double b = triangle_area(p2, p0, sample) / total_area;
+            const double c = triangle_area(p0, p1, sample) / total_area;
+
+            if (a < 0 || b < 0 || c < 0) continue;
+
+            const double z =
+                a * tri[0].position.z +
+                b * tri[1].position.z +
+                c * tri[2].position.z;
+
+            double& stored_z =
+                z_buffer[static_cast<std::size_t>(x)]
+                        [static_cast<std::size_t>(y)];
+
+            // NDC 深度越小越近；深度相等时保留先绘制的像素。
+            if (z >= stored_z) continue;
+
+            stored_z = z;
+
+            Vec2 uv{};
+            uv.x=a*tri[0].uv.x+b*tri[1].uv.x+c*tri[2].uv.x;
+            uv.y=a*tri[0].uv.y+b*tri[1].uv.y+c*tri[2].uv.y;
+
+
+            TGAColor color = sample_nearest(texture, uv);
+            framebuffer.set(x, y, color);
+        }
+    }
+}
+
 int main()
 {
     constexpr int width = 1024;
@@ -372,11 +331,6 @@ int main()
 
     Model model=load_obj("obj/african_head/african_head.obj");
     const TGAImage diffuse = load_texture("obj/african_head/african_head_diffuse.tga");
-
-    const TGAColor pixel = diffuse.get(0, 0);
-    std::cout << "纹理宽度: " << diffuse.width() << '\n'
-          << "纹理高度: " << diffuse.height() << '\n'
-          << "每像素字节数: " << static_cast<int>(pixel.bytespp) << '\n';
 
     const Matrix4 model_matrix = Matrix4::newOne();
 
@@ -393,16 +347,6 @@ int main()
         10.0
     );
 
-    const std::array<Vec3, 3> positions{{
-        {-1.0, -0.8, 0.0},
-        { 1.0, -0.8, 0.0},
-        { 0.0,  1.0, 0.0}
-    }};
-    const auto triangles = project_triangle(
-        positions, {red, green, blue},
-        model_matrix, view_matrix, projection_matrix, width, height
-    );
-
     TGAImage framebuffer(width, height, TGAImage::RGB);
     DepthBuffer z_buffer(
         width, std::vector<double>(height, std::numeric_limits<double>::infinity())
@@ -413,15 +357,17 @@ int main()
             model.positions[face[1].position_index],
             model.positions[face[2].position_index]
         };
-        const std::array<TGAColor, 3> colors{
-            uv_to_debug_color(model.uvs[face[0].uv_index]),
-            uv_to_debug_color(model.uvs[face[1].uv_index]),
-            uv_to_debug_color(model.uvs[face[2].uv_index])
+        const std::array<Vec2, 3> uvs{
+            model.uvs[face[0].uv_index],
+            model.uvs[face[1].uv_index],
+            model.uvs[face[2].uv_index]
         };
-        std::vector<Triangle> trian=project_triangle(pos,colors,model_matrix,view_matrix,projection_matrix,width,height);
+        const auto triangles = project_triangle(
+            pos, uvs, model_matrix, view_matrix, projection_matrix, width, height
+        );
 
-        for (const Triangle& tri : trian) {
-            triangle(tri, framebuffer, z_buffer, cull_back_faces);
+        for (const Triangle& tri : triangles) {
+            triangle(tri, framebuffer, z_buffer, cull_back_faces,diffuse);
         }
     }
     return framebuffer.write_tga_file("framebuffer.tga", true, false) ? 0 : 1;
