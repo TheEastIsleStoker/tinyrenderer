@@ -21,6 +21,7 @@ struct ClipVertex
 struct Vertex {
     ScreenPoint position;
     Vec2 uv;
+    double inv_w;
 };
 
 using Triangle = std::array<Vertex, 3>;
@@ -149,7 +150,7 @@ Vertex clip_to_screen(const ClipVertex& vertex,int width,int height)
         ndc.z
     };
 
-    return Vertex{screen_position, vertex.uv};
+    return Vertex{screen_position, vertex.uv,1.0/p.w};
 }
 
 
@@ -263,7 +264,8 @@ void triangle(
     TGAImage& framebuffer,
     DepthBuffer& z_buffer,
     bool cull_back_faces,
-    const TGAImage& texture
+    const TGAImage& texture,
+    bool perspective_correct
 )
 {
     const ScreenPoint& p0 = tri[0].position;
@@ -309,14 +311,35 @@ void triangle(
             // NDC 深度越小越近；深度相等时保留先绘制的像素。
             if (z >= stored_z) continue;
 
-            stored_z = z;
-
             Vec2 uv{};
-            uv.x=a*tri[0].uv.x+b*tri[1].uv.x+c*tri[2].uv.x;
-            uv.y=a*tri[0].uv.y+b*tri[1].uv.y+c*tri[2].uv.y;
+
+            if (!perspective_correct)
+            {
+                uv.x=a*tri[0].uv.x+b*tri[1].uv.x+c*tri[2].uv.x;
+                uv.y=a*tri[0].uv.y+b*tri[1].uv.y+c*tri[2].uv.y;
+            }
+            else
+            {
+                const double q =
+                    a * tri[0].inv_w + b * tri[1].inv_w + c * tri[2].inv_w;
+                if (!std::isfinite(q) || q <= 0.0) continue;
+
+                uv.x = (
+                    a * tri[0].uv.x * tri[0].inv_w +
+                    b * tri[1].uv.x * tri[1].inv_w +
+                    c * tri[2].uv.x * tri[2].inv_w
+                ) / q;
+                uv.y = (
+                    a * tri[0].uv.y * tri[0].inv_w +
+                    b * tri[1].uv.y * tri[1].inv_w +
+                    c * tri[2].uv.y * tri[2].inv_w
+                ) / q;
+            }
+
 
 
             TGAColor color = sample_nearest(texture, uv);
+            stored_z = z;
             framebuffer.set(x, y, color);
         }
     }
@@ -328,6 +351,7 @@ int main()
     constexpr int height = 1024;
 
     const bool cull_back_faces=true;
+    const bool perspective_correct = true;
 
     Model model=load_obj("obj/african_head/african_head.obj");
     const TGAImage diffuse = load_texture("obj/african_head/african_head_diffuse.tga");
@@ -367,7 +391,9 @@ int main()
         );
 
         for (const Triangle& tri : triangles) {
-            triangle(tri, framebuffer, z_buffer, cull_back_faces,diffuse);
+            triangle(
+                tri, framebuffer, z_buffer, cull_back_faces, diffuse, perspective_correct
+            );
         }
     }
     return framebuffer.write_tga_file("framebuffer.tga", true, false) ? 0 : 1;
