@@ -359,7 +359,7 @@ int main()
     const Matrix4 model_matrix = Matrix4::newOne();
 
     const Matrix4 view_matrix = look_at(
-        {0.0, 0.0, 3.0},
+        {2.0, 0.5, 3.0},
         {0.0, 0.0, 0.0},
         {0.0, 1.0, 0.0}
     );
