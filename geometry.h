@@ -3,7 +3,9 @@
 //
 
 # pragma once
+#include <array>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <numbers>
 #include "model.h"
@@ -17,6 +19,7 @@ struct Matrix4
 {
     double m[4][4]{};
 
+    // 创建 4×4 单位矩阵。
     static Matrix4 newOne()
     {
         return {{
@@ -45,10 +48,12 @@ inline Vec3 operator/(const Vec3& a, const Vec3& b)
 {
     return Vec3(a.x / b.x, a.y / b.y, a.z / b.z);
 }
+// 计算两个向量的点积。
 inline double dot(const Vec3& a, const Vec3& b)
 {
     return a.x * b.x+a.y*b.y+a.z*b.z;
 }
+// 计算两个向量的叉积，得到垂直于两者的向量。
 inline Vec3 cross(const Vec3& a, const Vec3& b)
 {
     return Vec3{
@@ -57,14 +62,17 @@ inline Vec3 cross(const Vec3& a, const Vec3& b)
         a.x * b.y - a.y * b.x
     };
 }
+// 计算两点之间的距离。
 inline double length(const Vec3& a,const Vec3& b)
 {
     return std::sqrt((b.x-a.x)*(b.x-a.x)+(b.y-a.y)*(b.y-a.y)+(b.z-a.z)*(b.z-a.z));
 }
+// 计算向量的长度。
 inline double length(const Vec3& a)
 {
     return std::sqrt(a.x*a.x + a.y*a.y + a.z*a.z);
 }
+// 计算从 a 指向 b 的单位向量，两点重合时返回零向量。
 inline Vec3 normalize(const Vec3& a,const Vec3& b)
 {
     double len = length(a,b);
@@ -72,11 +80,21 @@ inline Vec3 normalize(const Vec3& a,const Vec3& b)
     if (len == 0) return {0, 0, 0}; // 零向量不能直接除以长度
     return {v.x / len, v.y / len, v.z / len};
 }
+// 将向量归一化，零向量保持不变。
 inline Vec3 normalize(const Vec3& a)
 {
     double len = length(a);
     if (len == 0) return {0, 0, 0};
     return {a.x / len, a.y / len, a.z / len};
+}
+// 根据三角形顶点计算面法线
+inline std::optional<Vec3> face_normal(const std::array<Vec3, 3>& positions)
+{
+    Vec3 e1=positions[1]-positions[0];
+    Vec3 e2=positions[2]-positions[1];
+    Vec3 e=cross(e1,e2);
+    if (length(e)<=1e-8||!std::isfinite(length(e))) return std::nullopt;
+    return normalize(e);
 }
 inline  Vec4 operator*(const Matrix4& a, const Vec4& b)
 {
@@ -99,6 +117,7 @@ inline Matrix4 operator*(const Matrix4& a, const Matrix4& b) {
 
     return result;
 }
+// 创建沿 x、y、z 轴平移的变换矩阵。
 inline Matrix4 translation(double x, double y, double z)
 {
     return Matrix4{
@@ -110,6 +129,7 @@ inline Matrix4 translation(double x, double y, double z)
         }
     };
 }
+// 创建沿 x、y、z 轴缩放的变换矩阵。
 inline Matrix4 scaling(double x, double y, double z)
 {
     return Matrix4{
@@ -120,6 +140,7 @@ inline Matrix4 scaling(double x, double y, double z)
             {0,0,0,1}
         }};
 }
+// 创建绕 Z 轴旋转的变换矩阵，角度单位为弧度。
 inline Matrix4 rotation_z(double radians)
 {
     return Matrix4{
@@ -130,6 +151,7 @@ inline Matrix4 rotation_z(double radians)
             {0,0,0,1}
         }};
 }
+// 根据相机位置、目标点和上方向创建观察矩阵。
 inline Matrix4 look_at(const Vec3& eye, const Vec3& target, const Vec3& up)
 {
     constexpr double epsilon = 1e-8;

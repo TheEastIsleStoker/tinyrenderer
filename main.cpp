@@ -259,13 +259,31 @@ TGAColor sample_nearest(
     return texture.get(x, y);
 }
 
+TGAColor normal_to_color(const Vec3& normal)
+{
+    double blue=std::clamp((normal.z*0.5+0.5),0.0,1.0)*255.0;
+    double green=std::clamp((normal.y*0.5+0.5),0.0,1.0)*255.0;
+    double red=std::clamp((normal.x*0.5+0.5),0.0,1.0)*255.0;
+    return{
+        {
+            static_cast<std::uint8_t>(std::round(blue)),
+            static_cast<std::uint8_t>(std::round(green)),
+            static_cast<std::uint8_t>(std::round(red)),
+                    255
+        },
+        4
+    };
+}
+
 void triangle(
     const Triangle& tri,
     TGAImage& framebuffer,
     DepthBuffer& z_buffer,
     bool cull_back_faces,
     const TGAImage& texture,
-    bool perspective_correct
+    bool perspective_correct,
+    bool normal_debug,
+    const TGAColor& face_color
 )
 {
     const ScreenPoint& p0 = tri[0].position;
@@ -311,6 +329,12 @@ void triangle(
             // NDC 深度越小越近；深度相等时保留先绘制的像素。
             if (z >= stored_z) continue;
 
+            if (normal_debug)
+            {
+                stored_z = z;
+                framebuffer.set(x, y,face_color);
+                continue;
+            }
             Vec2 uv{};
 
             if (!perspective_correct)
@@ -351,6 +375,7 @@ int main()
     constexpr int height = 1024;
 
     const bool cull_back_faces=true;
+    const bool normal_debug=true;
     const bool perspective_correct = true;
 
     Model model=load_obj("obj/african_head/african_head.obj");
@@ -372,27 +397,36 @@ int main()
     );
 
     TGAImage framebuffer(width, height, TGAImage::RGB);
-    DepthBuffer z_buffer(
-        width, std::vector<double>(height, std::numeric_limits<double>::infinity())
-    );
+    DepthBuffer z_buffer(width, std::vector<double>(height, std::numeric_limits<double>::infinity()));
+
     for (const Face& face : model.faces) {
         const std::array<Vec3, 3> pos{
             model.positions[face[0].position_index],
             model.positions[face[1].position_index],
-            model.positions[face[2].position_index]
+            model.positions[face[2].position_index],
         };
         const std::array<Vec2, 3> uvs{
             model.uvs[face[0].uv_index],
             model.uvs[face[1].uv_index],
             model.uvs[face[2].uv_index]
         };
+        std::array<Vec3, 3> world_positions{};
+        for (std::size_t i = 0; i < pos.size(); ++i) {
+            const Vec4 world_position = model_matrix * Vec4{pos[i].x, pos[i].y, pos[i].z, 1.0};
+            world_positions[i] = Vec3{world_position.x, world_position.y, world_position.z};
+        }
+
+        const std::optional<Vec3> normal = face_normal(world_positions);
+        if (!normal.has_value()) continue;
+        const TGAColor face_color = normal_to_color(normal.value());
         const auto triangles = project_triangle(
             pos, uvs, model_matrix, view_matrix, projection_matrix, width, height
         );
 
         for (const Triangle& tri : triangles) {
             triangle(
-                tri, framebuffer, z_buffer, cull_back_faces, diffuse, perspective_correct
+                tri, framebuffer, z_buffer, cull_back_faces, diffuse, perspective_correct,
+                normal_debug, face_color
             );
         }
     }
