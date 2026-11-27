@@ -96,6 +96,13 @@ inline std::optional<Vec3> face_normal(const std::array<Vec3, 3>& positions)
     if (length(e)<=1e-8||!std::isfinite(length(e))) return std::nullopt;
     return normalize(e);
 }
+inline double lambert_intensity(
+    const Vec3& normal,
+    const Vec3& light_direction
+)
+{
+    return std::clamp(dot(normal,light_direction),0.0,1.0);
+}
 inline  Vec4 operator*(const Matrix4& a, const Vec4& b)
 {
     return Vec4{

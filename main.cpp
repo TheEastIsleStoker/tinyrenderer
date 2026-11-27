@@ -27,6 +27,13 @@ struct Vertex {
 using Triangle = std::array<Vertex, 3>;
 using DepthBuffer = std::vector<std::vector<double>>;
 
+enum class ShadingMode
+{
+    Texture,
+    Normal,
+    Lambert
+};
+
 void line(
     const Vertex& a,
     const Vertex& b,
@@ -274,7 +281,12 @@ TGAColor normal_to_color(const Vec3& normal)
         4
     };
 }
-
+TGAColor intensity_to_color(double intensity)
+{
+    intensity = std::clamp(intensity,0.0,1.0);
+    const std::uint8_t gry=static_cast<std::uint8_t>(std::round(intensity*255.0));
+    return TGAColor{{gry,gry,gry,255},4};
+}
 void triangle(
     const Triangle& tri,
     TGAImage& framebuffer,
@@ -282,7 +294,7 @@ void triangle(
     bool cull_back_faces,
     const TGAImage& texture,
     bool perspective_correct,
-    bool normal_debug,
+    ShadingMode mode,
     const TGAColor& face_color
 )
 {
@@ -329,7 +341,7 @@ void triangle(
             // NDC 深度越小越近；深度相等时保留先绘制的像素。
             if (z >= stored_z) continue;
 
-            if (normal_debug)
+            if (mode ==ShadingMode::Normal||mode ==ShadingMode::Lambert)
             {
                 stored_z = z;
                 framebuffer.set(x, y,face_color);
@@ -375,7 +387,7 @@ int main()
     constexpr int height = 1024;
 
     const bool cull_back_faces=true;
-    const bool normal_debug=true;
+    const ShadingMode mode=ShadingMode::Lambert;
     const bool perspective_correct = true;
 
     Model model=load_obj("obj/african_head/african_head.obj");
@@ -399,6 +411,8 @@ int main()
     TGAImage framebuffer(width, height, TGAImage::RGB);
     DepthBuffer z_buffer(width, std::vector<double>(height, std::numeric_limits<double>::infinity()));
 
+    const Vec3 light_direction=normalize(Vec3{1.0,1.0,1.0});
+
     for (const Face& face : model.faces) {
         const std::array<Vec3, 3> pos{
             model.positions[face[0].position_index],
@@ -418,7 +432,14 @@ int main()
 
         const std::optional<Vec3> normal = face_normal(world_positions);
         if (!normal.has_value()) continue;
-        const TGAColor face_color = normal_to_color(normal.value());
+        TGAColor face_color;
+        if (mode==ShadingMode::Normal) face_color =normal_to_color(normal.value());
+        else if (mode==ShadingMode::Lambert)
+        {
+            double intensity=lambert_intensity(normal.value(),light_direction);
+            face_color =intensity_to_color(intensity);
+        }
+        else if (mode==ShadingMode::Texture) face_color =normal_to_color(normal.value());
         const auto triangles = project_triangle(
             pos, uvs, model_matrix, view_matrix, projection_matrix, width, height
         );
@@ -426,7 +447,7 @@ int main()
         for (const Triangle& tri : triangles) {
             triangle(
                 tri, framebuffer, z_buffer, cull_back_faces, diffuse, perspective_correct,
-                normal_debug, face_color
+                mode, face_color
             );
         }
     }
