@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <vector>
 #include <string>
+#include <optional>
 
 // 规定为列向量
 struct Vec3 {
@@ -23,6 +24,7 @@ struct ScreenPoint {
 struct FaceCorner
 {
     std::size_t position_index, uv_index;
+    std::optional<std::size_t> normal_index;
 };
 
 using Face = std::array<FaceCorner, 3>;
@@ -31,6 +33,7 @@ struct Model {
     std::vector<Vec3> positions;
     std::vector<Vec2> uvs;
     std::vector<Face> faces;
+    std::vector<Vec3> normals;
 };
 
 struct ScreenModel {

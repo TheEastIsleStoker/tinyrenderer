@@ -14,7 +14,8 @@
 FaceCorner parse_face_corner(
     const std::string& token,
     std::size_t position_count,
-    std::size_t uv_count
+    std::size_t uv_count,
+    std::size_t normal_count
 )
 {
     const auto first_slash = token.find('/');
@@ -24,6 +25,10 @@ FaceCorner parse_face_corner(
 
     const auto uv_start = first_slash + 1;
     const auto second_slash = token.find('/', uv_start);
+    if (second_slash != std::string::npos &&
+        token.find('/', second_slash + 1) != std::string::npos) {
+        throw std::runtime_error("面角格式错误: " + token);
+    }
     const auto uv_end = second_slash == std::string::npos
         ? token.size()
         : second_slash;
@@ -51,7 +56,11 @@ FaceCorner parse_face_corner(
 
     const auto position_index = parse_index(0, first_slash, position_count, "位置");
     const auto uv_index = parse_index(uv_start, uv_end, uv_count, "UV");
-    return FaceCorner{position_index, uv_index};
+    std::optional<std::size_t> normal_index = std::nullopt;
+    if (second_slash != std::string::npos) {
+        normal_index = parse_index(second_slash + 1, token.size(), normal_count, "法线");
+    }
+    return FaceCorner{position_index, uv_index, normal_index};
 }
 
 Model load_obj(const std::string& filename)
@@ -85,6 +94,32 @@ Model load_obj(const std::string& filename)
             }
             model.uvs.push_back(uv);
         }
+        else if (type == "vn")
+        {
+            Vec3 normal{};
+
+            if (!(row >> normal.x >> normal.y >> normal.z)) {
+                throw std::runtime_error("法线格式错误: " + line);
+            }
+
+            if (!std::isfinite(normal.x) ||
+                !std::isfinite(normal.y) ||
+                !std::isfinite(normal.z)) {
+                throw std::runtime_error("法线分量必须是有限数值: " + line);
+                }
+
+            const double len = std::sqrt(
+                normal.x * normal.x +
+                normal.y * normal.y +
+                normal.z * normal.z
+            );
+
+            if (!std::isfinite(len) || len <= 1e-8) {
+                throw std::runtime_error("法线长度无效: " + line);
+            }
+
+            model.normals.push_back(normal);
+        }
         else if (type == "f") {
             Face face;
             for (std::size_t i = 0; i < face.size(); ++i) {
@@ -92,7 +127,9 @@ Model load_obj(const std::string& filename)
                 if (!(row >> item) || item.front() == '#') {
                     throw std::runtime_error("面的顶点不足三个: " + line);
                 }
-                face[i] = parse_face_corner(item, model.positions.size(), model.uvs.size());
+                face[i] = parse_face_corner(
+                    item, model.positions.size(), model.uvs.size(), model.normals.size()
+                );
             }
 
             std::string extra;
