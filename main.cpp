@@ -16,12 +16,14 @@ struct ClipVertex
 {
     Vec4 position;
     Vec2 uv;
+    Vec3 normal;
 };
 
 struct Vertex {
     ScreenPoint position;
     Vec2 uv;
     double inv_w;
+    Vec3 normal;
 };
 
 using Triangle = std::array<Vertex, 3>;
@@ -93,13 +95,14 @@ double triangle_area(
 ClipVertex to_clip_vertex(
     const Vec3& position,
     const Vec2& uv,
+    const Vec3& world_normal,
     const Matrix4& mvp
 )
 {
     const Vec4 clip_position =
         mvp * Vec4{position.x, position.y, position.z, 1.0};
 
-    return ClipVertex{clip_position, uv};
+    return ClipVertex{clip_position, uv, world_normal};
 }
 
 std::vector<ClipVertex> clip_against_near(const std::array<ClipVertex, 3>& vertices)
@@ -138,6 +141,11 @@ std::vector<ClipVertex> clip_against_near(const std::array<ClipVertex, 3>& verti
             result.push_back(ClipVertex{
                 interpolate(a.position, b.position),
                 interpolate2(a.uv, b.uv),
+                Vec3{
+                    std::lerp(a.normal.x, b.normal.x, t),
+                    std::lerp(a.normal.y, b.normal.y, t),
+                    std::lerp(a.normal.z, b.normal.z, t)
+                },
             });
         }
     }
@@ -157,13 +165,14 @@ Vertex clip_to_screen(const ClipVertex& vertex,int width,int height)
         ndc.z
     };
 
-    return Vertex{screen_position, vertex.uv,1.0/p.w};
+    return Vertex{screen_position, vertex.uv,1.0/p.w, vertex.normal};
 }
 
 
 std::vector<Triangle> project_triangle(
     const std::array<Vec3, 3>& positions,
     const std::array<Vec2, 3>& uvs,
+    const std::array<Vec3, 3>& world_normals,
     const Matrix4& model_matrix,
     const Matrix4& view_matrix,
     const Matrix4& projection_matrix,
@@ -175,7 +184,7 @@ std::vector<Triangle> project_triangle(
 
     std::array<ClipVertex, 3> clip_vertices{};
     for (std::size_t i = 0; i < clip_vertices.size(); ++i) {
-        clip_vertices[i] = to_clip_vertex(positions[i], uvs[i], mvp);
+        clip_vertices[i] = to_clip_vertex(positions[i], uvs[i], world_normals[i], mvp);
     }
 
     const auto polygon = clip_against_near(clip_vertices);
@@ -287,15 +296,56 @@ TGAColor intensity_to_color(double intensity)
     const std::uint8_t gry=static_cast<std::uint8_t>(std::round(intensity*255.0));
     return TGAColor{{gry,gry,gry,255},4};
 }
+std::optional<Vec3> interpolate_normal(
+    const Triangle& tri,
+    double a,
+    double b,
+    double c
+)
+{
+    const double q =
+        a * tri[0].inv_w +
+        b * tri[1].inv_w +
+        c * tri[2].inv_w;
+
+    if (!std::isfinite(q) || q <= 0.0) {
+        return std::nullopt;
+    }
+
+    const Vec3 normal{
+        (a * tri[0].normal.x * tri[0].inv_w +
+         b * tri[1].normal.x * tri[1].inv_w +
+         c * tri[2].normal.x * tri[2].inv_w) / q,
+
+        (a * tri[0].normal.y * tri[0].inv_w +
+         b * tri[1].normal.y * tri[1].inv_w +
+         c * tri[2].normal.y * tri[2].inv_w) / q,
+
+        (a * tri[0].normal.z * tri[0].inv_w +
+         b * tri[1].normal.z * tri[1].inv_w +
+         c * tri[2].normal.z * tri[2].inv_w) / q
+    };
+
+    const double len = length(normal);
+    if (!std::isfinite(len) || len <= 1e-8) {
+        return std::nullopt;
+    }
+
+    return normalize(normal);
+}
+struct RenderSettings {
+    bool cull_back_faces = true;
+    bool perspective_correct = true;
+    bool smooth_shading = false;
+    ShadingMode mode = ShadingMode::Lambert;
+    Vec3 light_direction = normalize(Vec3{1.0, 1.0, 1.0});
+};
 void triangle(
     const Triangle& tri,
     TGAImage& framebuffer,
     DepthBuffer& z_buffer,
-    bool cull_back_faces,
     const TGAImage& texture,
-    bool perspective_correct,
-    ShadingMode mode,
-    const TGAColor& face_color
+    const RenderSettings& settings
 )
 {
     const ScreenPoint& p0 = tri[0].position;
@@ -304,7 +354,7 @@ void triangle(
 
     const double total_area = triangle_area(p0, p1, p2);
     if (total_area == 0.0) return;
-    if (total_area < 0&&cull_back_faces) return;
+    if (total_area < 0&&settings.cull_back_faces) return;
 
 
     const int leftX = std::max(0, std::min({p0.x, p1.x, p2.x}));
@@ -341,15 +391,25 @@ void triangle(
             // NDC 深度越小越近；深度相等时保留先绘制的像素。
             if (z >= stored_z) continue;
 
-            if (mode ==ShadingMode::Normal||mode ==ShadingMode::Lambert)
+            if (settings.mode ==ShadingMode::Normal||settings.mode ==ShadingMode::Lambert)
             {
+                Vec3 normal = tri[0].normal;
+                if (settings.smooth_shading) {
+                    const auto interpolated = interpolate_normal(tri, a, b, c);
+                    if (!interpolated.has_value()) continue;
+                    normal = interpolated.value();
+                }
+
+                const TGAColor color = settings.mode == ShadingMode::Normal
+                    ? normal_to_color(normal)
+                    : intensity_to_color(lambert_intensity(normal, settings.light_direction));
                 stored_z = z;
-                framebuffer.set(x, y,face_color);
+                framebuffer.set(x, y, color);
                 continue;
             }
             Vec2 uv{};
 
-            if (!perspective_correct)
+            if (!settings.perspective_correct)
             {
                 uv.x=a*tri[0].uv.x+b*tri[1].uv.x+c*tri[2].uv.x;
                 uv.y=a*tri[0].uv.y+b*tri[1].uv.y+c*tri[2].uv.y;
@@ -386,14 +446,14 @@ int main()
     constexpr int width = 1024;
     constexpr int height = 1024;
 
-    const bool cull_back_faces=true;
-    const ShadingMode mode=ShadingMode::Lambert;
-    const bool perspective_correct = true;
+    const RenderSettings settings{};
 
     Model model=load_obj("obj/african_head/african_head.obj");
     const TGAImage diffuse = load_texture("obj/african_head/african_head_diffuse.tga");
 
     const Matrix4 model_matrix = Matrix4::newOne();
+
+    const Matrix4 normal_matrix = make_normal_matrix(model_matrix);//把法线从模型空间转换到世界空间的变换矩阵
 
     const Matrix4 view_matrix = look_at(
         {2.0, 0.5, 3.0},
@@ -410,8 +470,6 @@ int main()
 
     TGAImage framebuffer(width, height, TGAImage::RGB);
     DepthBuffer z_buffer(width, std::vector<double>(height, std::numeric_limits<double>::infinity()));
-
-    const Vec3 light_direction=normalize(Vec3{1.0,1.0,1.0});
 
     for (const Face& face : model.faces) {
         const std::array<Vec3, 3> pos{
@@ -432,22 +490,22 @@ int main()
 
         const std::optional<Vec3> normal = face_normal(world_positions);
         if (!normal.has_value()) continue;
-        TGAColor face_color;
-        if (mode==ShadingMode::Normal) face_color =normal_to_color(normal.value());
-        else if (mode==ShadingMode::Lambert)
+        std::array<Vec3, 3> world_normals{normal.value(),normal.value(),normal.value()};
+        if (settings.smooth_shading&&face[0].normal_index.has_value()&&face[1].normal_index.has_value()&&face[2].normal_index.has_value())
         {
-            double intensity=lambert_intensity(normal.value(),light_direction);
-            face_color =intensity_to_color(intensity);
+            for (int i = 0; i < 3; ++i)
+            {
+                std::size_t index=face[i].normal_index.value();
+                world_normals[i]=transform_normal(model.normals[index],normal_matrix);
+            }
         }
-        else if (mode==ShadingMode::Texture) face_color =normal_to_color(normal.value());
         const auto triangles = project_triangle(
-            pos, uvs, model_matrix, view_matrix, projection_matrix, width, height
+            pos, uvs, world_normals, model_matrix, view_matrix, projection_matrix, width, height
         );
 
         for (const Triangle& tri : triangles) {
             triangle(
-                tri, framebuffer, z_buffer, cull_back_faces, diffuse, perspective_correct,
-                mode, face_color
+                tri, framebuffer, z_buffer, diffuse, settings
             );
         }
     }

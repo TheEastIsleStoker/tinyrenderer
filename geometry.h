@@ -124,6 +124,40 @@ inline Matrix4 operator*(const Matrix4& a, const Matrix4& b) {
 
     return result;
 }
+inline Matrix4 make_normal_matrix(
+    const Matrix4& model_matrix
+)
+{
+    Vec3 a={model_matrix.m[0][0],model_matrix.m[1][0],model_matrix.m[2][0]};
+    Vec3 b={model_matrix.m[0][1],model_matrix.m[1][1],model_matrix.m[2][1]};
+    Vec3 c={model_matrix.m[0][2],model_matrix.m[1][2],model_matrix.m[2][2]};
+
+    Vec3 u=cross(b,c);
+    Vec3 v=cross(c,a);
+    Vec3 w=cross(a,b);
+    double det=dot(a,u);
+
+    if (abs(det)<1e-8||!std::isfinite(det)) throw std::runtime_error("矩阵无法求逆");
+
+    u={u.x/det,u.y/det,u.z/det};
+    v={v.x/det,v.y/det,v.z/det};
+    w={w.x/det,w.y/det,w.z/det};
+
+    return {{{u.x,v.x,w.x,0},{u.y,v.y,w.y,0},{u.z,v.z,w.z,0},{0,0,0,1}}};
+}
+
+inline Vec3 transform_normal(
+    const Vec3& normal,
+    const Matrix4& normal_matrix
+)
+{
+    Vec4 a={normal.x, normal.y, normal.z, 0};
+    Vec4 b=normal_matrix*a;
+    Vec3 world_normal={b.x,b.y,b.z};
+    double len=length(world_normal);
+    if (!std::isfinite(len)||len<=1e-8) throw std::runtime_error("法线归一化异常");
+    return normalize(world_normal);
+}
 // 创建沿 x、y、z 轴平移的变换矩阵。
 inline Matrix4 translation(double x, double y, double z)
 {
