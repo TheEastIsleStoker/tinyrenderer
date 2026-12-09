@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <format>
 #include <iostream>
+#include <math.h>
 #include <numbers>
 #include <vector>
 
@@ -17,6 +18,7 @@ struct ClipVertex
     Vec4 position;
     Vec2 uv;
     Vec3 normal;
+    Vec3 world_position;
 };
 
 struct Vertex {
@@ -24,6 +26,7 @@ struct Vertex {
     Vec2 uv;
     double inv_w;
     Vec3 normal;//法线向量
+    Vec3 world_position;
 };
 
 using Triangle = std::array<Vertex, 3>;
@@ -37,12 +40,7 @@ enum class ShadingMode
     Lambert
 };
 
-void line(
-    const Vertex& a,
-    const Vertex& b,
-    TGAImage& framebuffer,
-    const TGAColor& color
-)
+void line(const Vertex& a,const Vertex& b,TGAImage& framebuffer,const TGAColor& color)
 {
     int ax = a.position.x;
     int ay = a.position.y;
@@ -75,11 +73,7 @@ void line(
     }
 }
 
-double triangle_area(
-    const ScreenPoint& a,
-    const ScreenPoint& b,
-    const ScreenPoint& c
-)
+double triangle_area(const ScreenPoint& a,const ScreenPoint& b,const ScreenPoint& c)
 {
     return 0.5 * (
         (static_cast<double>(b.x) - a.x) *
@@ -89,21 +83,36 @@ double triangle_area(
         (static_cast<double>(c.x) - a.x)
     );
 }
+//Blinn–Phong高光函数
+inline double blinn_phong_intensity(
+    const Vec3& normal,
+    const Vec3& light_direction,
+    const Vec3& view_direction,
+    double shininess
+)
+{
+    if (dot(normal,light_direction)<=0.0||dot(normal,view_direction)<=0) return 0.0;
+    Vec3 H = light_direction+view_direction;//半程向量
+    if (length(H)<1e-8||!isfinite(length(H))) return 0.0;
+    H = normalize(H);
+    double d=std::clamp(normal.x * H.x + normal.y * H.y + normal.z * H.z,0.0,1.0);
+    return std::pow(d,shininess);
 
-
+}
 
 //顶点变到裁剪空间
 ClipVertex to_clip_vertex(
     const Vec3& position,
     const Vec2& uv,
     const Vec3& world_normal,
+    const Vec3 world_position,
     const Matrix4& mvp
 )
 {
     const Vec4 clip_position =
         mvp * Vec4{position.x, position.y, position.z, 1.0};
 
-    return ClipVertex{clip_position, uv, world_normal};
+    return ClipVertex{clip_position, uv, world_normal,world_position};
 }
 
 std::vector<ClipVertex> clip_against_near(const std::array<ClipVertex, 3>& vertices)
@@ -147,6 +156,10 @@ std::vector<ClipVertex> clip_against_near(const std::array<ClipVertex, 3>& verti
                     std::lerp(a.normal.y, b.normal.y, t),
                     std::lerp(a.normal.z, b.normal.z, t)
                 },
+                Vec3{
+                    std::lerp(a.world_position.x, b.world_position.x, t),
+                    std::lerp(a.world_position.y, b.world_position.y, t),
+                    std::lerp(a.world_position.z, b.world_position.z, t)}
             });
         }
     }
@@ -166,7 +179,7 @@ Vertex clip_to_screen(const ClipVertex& vertex,int width,int height)
         ndc.z
     };
 
-    return Vertex{screen_position, vertex.uv,1.0/p.w, vertex.normal};
+    return Vertex{screen_position, vertex.uv,1.0/p.w, vertex.normal,vertex.world_position};
 }
 
 
@@ -174,6 +187,7 @@ std::vector<Triangle> project_triangle(
     const std::array<Vec3, 3>& positions,
     const std::array<Vec2, 3>& uvs,
     const std::array<Vec3, 3>& world_normals,
+    const std::array<Vec3, 3>& world_position,
     const Matrix4& model_matrix,
     const Matrix4& view_matrix,
     const Matrix4& projection_matrix,
@@ -185,7 +199,7 @@ std::vector<Triangle> project_triangle(
 
     std::array<ClipVertex, 3> clip_vertices{};
     for (std::size_t i = 0; i < clip_vertices.size(); ++i) {
-        clip_vertices[i] = to_clip_vertex(positions[i], uvs[i], world_normals[i], mvp);
+        clip_vertices[i] = to_clip_vertex(positions[i], uvs[i], world_normals[i],world_position[i], mvp);
     }
 
     const auto polygon = clip_against_near(clip_vertices);
@@ -331,17 +345,60 @@ std::optional<Vec3> interpolate_normal(
 
     return normalize(normal);
 }
+
+std::optional<Vec3> interpolate_world_position(
+    const Triangle& tri,
+    double a,
+    double b,
+    double c
+)
+{
+    const double q =
+        a * tri[0].inv_w +
+        b * tri[1].inv_w +
+        c * tri[2].inv_w;
+
+    if (!std::isfinite(q) || q <= 0.0) {
+        return std::nullopt;
+    }
+
+    const Vec3 world_position{
+        (a * tri[0].world_position.x * tri[0].inv_w +
+         b * tri[1].world_position.x * tri[1].inv_w +
+         c * tri[2].world_position.x * tri[2].inv_w) / q,
+
+        (a * tri[0].world_position.y * tri[0].inv_w +
+         b * tri[1].world_position.y * tri[1].inv_w +
+         c * tri[2].world_position.y * tri[2].inv_w) / q,
+
+        (a * tri[0].world_position.z * tri[0].inv_w +
+         b * tri[1].world_position.z * tri[1].inv_w +
+         c * tri[2].world_position.z * tri[2].inv_w) / q
+    };
+
+    if (!std::isfinite(world_position.x) ||
+        !std::isfinite(world_position.y) ||
+        !std::isfinite(world_position.z)) {
+        return std::nullopt;
+    }
+
+    return world_position;
+}
+
 TGAColor apply_lighting(
     const TGAColor& texel,
     double diffuse_intensity,
     double ambient_strength,
-    double diffuse_strength
+    double diffuse_strength,
+    double specular_intensity,
+    double specular_strength
 )
 {
     double light=ambient_strength + diffuse_strength * diffuse_intensity;
-    double blue=std::clamp(static_cast<double>(texel.bgra[0])*light,0.0,255.0);
-    double green=std::clamp(static_cast<double>(texel.bgra[1])*light,0.0,255.0);
-    double red=std::clamp(static_cast<double>(texel.bgra[2])*light,0.0,255.0);
+    double highlight = 255.0 * specular_strength * specular_intensity;
+    double blue=std::round(std::clamp(static_cast<double>(texel.bgra[0])*light+highlight,0.0,255.0));
+    double green=std::round(std::clamp(static_cast<double>(texel.bgra[1])*light+highlight,0.0,255.0));
+    double red=std::round(std::clamp(static_cast<double>(texel.bgra[2])*light+highlight,0.0,255.0));
     return{
         {
             static_cast<std::uint8_t>(blue),
@@ -358,8 +415,11 @@ struct RenderSettings {
     bool ambient_enabled=false;
     double ambient_strength=0.1;
     double diffuse_strength=0.9;
+    double specular_strength = 0.3;
+    double shininess = 32.0;
     ShadingMode mode = ShadingMode::LitTexture;
     Vec3 light_direction = normalize(Vec3{1.0, 1.0, 1.0});
+    Vec3 camera_position;
 };
 void triangle(
     const Triangle& tri,
@@ -369,6 +429,16 @@ void triangle(
     const RenderSettings& settings
 )
 {
+    // 单色验证时改为 false；仅影响 LitTexture 模式。
+    constexpr bool use_texture = true;
+    const TGAColor base_color{{128, 128, 128, 255}, 4};
+
+    if (settings.mode == ShadingMode::LitTexture &&
+        (!std::isfinite(settings.specular_strength) || settings.specular_strength < 0.0 ||
+         !std::isfinite(settings.shininess) || settings.shininess <= 0.0)) {
+        throw std::invalid_argument("高光强度必须有限且非负，高光指数必须有限且大于零");
+    }
+
     const ScreenPoint& p0 = tri[0].position;
     const ScreenPoint& p1 = tri[1].position;
     const ScreenPoint& p2 = tri[2].position;
@@ -428,31 +498,34 @@ void triangle(
                 framebuffer.set(x, y, color);
                 continue;
             }
-            Vec2 uv{};
+            TGAColor color = base_color;
+            if (settings.mode != ShadingMode::LitTexture || use_texture) {
+                Vec2 uv{};
 
-            if (!settings.perspective_correct)
-            {
-                uv.x=a*tri[0].uv.x+b*tri[1].uv.x+c*tri[2].uv.x;
-                uv.y=a*tri[0].uv.y+b*tri[1].uv.y+c*tri[2].uv.y;
-            }
-            else
-            {
-                const double q =
-                    a * tri[0].inv_w + b * tri[1].inv_w + c * tri[2].inv_w;
-                if (!std::isfinite(q) || q <= 0.0) continue;
+                if (!settings.perspective_correct)
+                {
+                    uv.x=a*tri[0].uv.x+b*tri[1].uv.x+c*tri[2].uv.x;
+                    uv.y=a*tri[0].uv.y+b*tri[1].uv.y+c*tri[2].uv.y;
+                }
+                else
+                {
+                    const double q =
+                        a * tri[0].inv_w + b * tri[1].inv_w + c * tri[2].inv_w;
+                    if (!std::isfinite(q) || q <= 0.0) continue;
 
-                uv.x = (
-                    a * tri[0].uv.x * tri[0].inv_w +
-                    b * tri[1].uv.x * tri[1].inv_w +
-                    c * tri[2].uv.x * tri[2].inv_w
-                ) / q;
-                uv.y = (
-                    a * tri[0].uv.y * tri[0].inv_w +
-                    b * tri[1].uv.y * tri[1].inv_w +
-                    c * tri[2].uv.y * tri[2].inv_w
-                ) / q;
+                    uv.x = (
+                        a * tri[0].uv.x * tri[0].inv_w +
+                        b * tri[1].uv.x * tri[1].inv_w +
+                        c * tri[2].uv.x * tri[2].inv_w
+                    ) / q;
+                    uv.y = (
+                        a * tri[0].uv.y * tri[0].inv_w +
+                        b * tri[1].uv.y * tri[1].inv_w +
+                        c * tri[2].uv.y * tri[2].inv_w
+                    ) / q;
+                }
+                color = sample_nearest(texture, uv);
             }
-            TGAColor color = sample_nearest(texture, uv);
             if (settings.mode == ShadingMode::LitTexture)
             {
                 Vec3 normal = tri[0].normal;
@@ -465,7 +538,24 @@ void triangle(
 
                 const double intensity = lambert_intensity(normal, settings.light_direction);
                 const double ambient = settings.ambient_enabled ? settings.ambient_strength : 0.0;
-                color = apply_lighting(color, intensity, ambient, settings.diffuse_strength);
+                double specular = 0.0;
+                if (settings.specular_strength > 0.0) {
+                    const auto world_position = interpolate_world_position(tri, a, b, c);
+                    if (!world_position.has_value()) continue;
+
+                    const Vec3 to_camera = settings.camera_position - world_position.value();
+                    const double view_length = length(to_camera);
+                    if (std::isfinite(view_length) && view_length > 1e-8) {
+                        const Vec3 view_direction = normalize(to_camera);
+                        specular = blinn_phong_intensity(
+                            normal, settings.light_direction, view_direction, settings.shininess
+                        );
+                    }
+                }
+                color = apply_lighting(
+                    color, intensity, ambient, settings.diffuse_strength,
+                    specular, settings.specular_strength
+                );
             }
             stored_z = z;
             framebuffer.set(x, y, color);
@@ -478,7 +568,12 @@ int main()
     constexpr int width = 1024;
     constexpr int height = 1024;
 
-    const RenderSettings settings{};
+    const Vec3 eye={2.0, 0.5, 3.0};
+    const Vec3 target={0.0, 0.0, 0.0};
+    const Vec3 up={0.0, 1.0, 0.0};
+
+    RenderSettings settings{};
+    settings.camera_position = eye;
 
     Model model=load_obj("obj/african_head/african_head.obj");
     const TGAImage diffuse = load_texture("obj/african_head/african_head_diffuse.tga");
@@ -487,11 +582,7 @@ int main()
 
     const Matrix4 normal_matrix = make_normal_matrix(model_matrix);//把法线从模型空间转换到世界空间的变换矩阵
 
-    const Matrix4 view_matrix = look_at(
-        {2.0, 0.5, 3.0},
-        {0.0, 0.0, 0.0},
-        {0.0, 1.0, 0.0}
-    );
+    const Matrix4 view_matrix = look_at(eye,target,up);
 
     const Matrix4 projection_matrix = perspective(
         std::numbers::pi / 2.0,
@@ -532,7 +623,8 @@ int main()
             }
         }
         const auto triangles = project_triangle(
-            pos, uvs, world_normals, model_matrix, view_matrix, projection_matrix, width, height
+            pos, uvs, world_normals, world_positions,
+            model_matrix, view_matrix, projection_matrix, width, height
         );
 
         for (const Triangle& tri : triangles) {
