@@ -23,7 +23,7 @@ struct Vertex {
     ScreenPoint position;
     Vec2 uv;
     double inv_w;
-    Vec3 normal;
+    Vec3 normal;//法线向量
 };
 
 using Triangle = std::array<Vertex, 3>;
@@ -31,6 +31,7 @@ using DepthBuffer = std::vector<std::vector<double>>;
 
 enum class ShadingMode
 {
+    LitTexture,
     Texture,
     Normal,
     Lambert
@@ -258,10 +259,7 @@ TGAImage load_texture(const std::string& filename)
     return texture;
 }
 
-TGAColor sample_nearest(
-    const TGAImage& texture,
-    const Vec2& uv
-)
+TGAColor sample_nearest(const TGAImage& texture,const Vec2& uv)
 {
     if (texture.width() <= 0 || texture.height() <= 0) throw std::runtime_error("纹理宽高必须大于零");
     if (!std::isfinite(uv.x)||!std::isfinite(uv.y)) throw std::runtime_error("U、V 必须是有限数值");
@@ -333,11 +331,34 @@ std::optional<Vec3> interpolate_normal(
 
     return normalize(normal);
 }
+TGAColor apply_lighting(
+    const TGAColor& texel,
+    double diffuse_intensity,
+    double ambient_strength,
+    double diffuse_strength
+)
+{
+    double light=ambient_strength + diffuse_strength * diffuse_intensity;
+    double blue=std::clamp(static_cast<double>(texel.bgra[0])*light,0.0,255.0);
+    double green=std::clamp(static_cast<double>(texel.bgra[1])*light,0.0,255.0);
+    double red=std::clamp(static_cast<double>(texel.bgra[2])*light,0.0,255.0);
+    return{
+        {
+            static_cast<std::uint8_t>(blue),
+            static_cast<std::uint8_t>(green),
+            static_cast<std::uint8_t>(red),
+            255
+        },
+    4};
+}
 struct RenderSettings {
     bool cull_back_faces = true;
     bool perspective_correct = true;
-    bool smooth_shading = false;
-    ShadingMode mode = ShadingMode::Lambert;
+    bool smooth_shading = true;
+    bool ambient_enabled=false;
+    double ambient_strength=0.1;
+    double diffuse_strength=0.9;
+    ShadingMode mode = ShadingMode::LitTexture;
     Vec3 light_direction = normalize(Vec3{1.0, 1.0, 1.0});
 };
 void triangle(
@@ -431,10 +452,21 @@ void triangle(
                     c * tri[2].uv.y * tri[2].inv_w
                 ) / q;
             }
-
-
-
             TGAColor color = sample_nearest(texture, uv);
+            if (settings.mode == ShadingMode::LitTexture)
+            {
+                Vec3 normal = tri[0].normal;
+                if (settings.smooth_shading)
+                {
+                    const auto interpolated = interpolate_normal(tri, a, b, c);
+                    if (!interpolated.has_value()) continue;
+                    normal = interpolated.value();
+                }
+
+                const double intensity = lambert_intensity(normal, settings.light_direction);
+                const double ambient = settings.ambient_enabled ? settings.ambient_strength : 0.0;
+                color = apply_lighting(color, intensity, ambient, settings.diffuse_strength);
+            }
             stored_z = z;
             framebuffer.set(x, y, color);
         }
