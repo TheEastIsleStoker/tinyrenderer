@@ -410,10 +410,8 @@ TGAColor apply_lighting(
 }
 struct RenderSettings {
     bool cull_back_faces = true;
-    bool perspective_correct = true;
     bool smooth_shading = true;
-    bool ambient_enabled=false;
-    double ambient_strength=0.1;
+    double ambient_strength = 0.0; // 0 关闭环境光，正值启用。
     double diffuse_strength=0.9;
     double specular_strength = 0.3;
     double shininess = 32.0;
@@ -502,28 +500,20 @@ void triangle(
             if (settings.mode != ShadingMode::LitTexture || use_texture) {
                 Vec2 uv{};
 
-                if (!settings.perspective_correct)
-                {
-                    uv.x=a*tri[0].uv.x+b*tri[1].uv.x+c*tri[2].uv.x;
-                    uv.y=a*tri[0].uv.y+b*tri[1].uv.y+c*tri[2].uv.y;
-                }
-                else
-                {
-                    const double q =
-                        a * tri[0].inv_w + b * tri[1].inv_w + c * tri[2].inv_w;
-                    if (!std::isfinite(q) || q <= 0.0) continue;
+                const double q =
+                    a * tri[0].inv_w + b * tri[1].inv_w + c * tri[2].inv_w;
+                if (!std::isfinite(q) || q <= 0.0) continue;
 
-                    uv.x = (
-                        a * tri[0].uv.x * tri[0].inv_w +
-                        b * tri[1].uv.x * tri[1].inv_w +
-                        c * tri[2].uv.x * tri[2].inv_w
-                    ) / q;
-                    uv.y = (
-                        a * tri[0].uv.y * tri[0].inv_w +
-                        b * tri[1].uv.y * tri[1].inv_w +
-                        c * tri[2].uv.y * tri[2].inv_w
-                    ) / q;
-                }
+                uv.x = (
+                    a * tri[0].uv.x * tri[0].inv_w +
+                    b * tri[1].uv.x * tri[1].inv_w +
+                    c * tri[2].uv.x * tri[2].inv_w
+                ) / q;
+                uv.y = (
+                    a * tri[0].uv.y * tri[0].inv_w +
+                    b * tri[1].uv.y * tri[1].inv_w +
+                    c * tri[2].uv.y * tri[2].inv_w
+                ) / q;
                 color = sample_nearest(texture, uv);
             }
             if (settings.mode == ShadingMode::LitTexture)
@@ -537,7 +527,6 @@ void triangle(
                 }
 
                 const double intensity = lambert_intensity(normal, settings.light_direction);
-                const double ambient = settings.ambient_enabled ? settings.ambient_strength : 0.0;
                 double specular = 0.0;
                 if (settings.specular_strength > 0.0) {
                     const auto world_position = interpolate_world_position(tri, a, b, c);
@@ -553,7 +542,7 @@ void triangle(
                     }
                 }
                 color = apply_lighting(
-                    color, intensity, ambient, settings.diffuse_strength,
+                    color, intensity, settings.ambient_strength, settings.diffuse_strength,
                     specular, settings.specular_strength
                 );
             }

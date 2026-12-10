@@ -36,11 +36,4 @@ struct Model {
     std::vector<Vec3> normals;
 };
 
-struct ScreenModel {
-    std::vector<ScreenPoint> positions;
-    std::vector<Face> faces;
-};
-
 Model load_obj(const std::string& filename);
-// 旧的包围盒映射保留模型空间 z，仅用于无需 NDC 深度的绘制。
-ScreenModel to_screen(const Model& model, int width, int height);
